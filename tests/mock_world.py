@@ -221,9 +221,53 @@ def odds_events():
     return out
 
 
+def _parquet(rows):
+    import pandas as pd
+    buf = io.BytesIO()
+    pd.DataFrame(rows).to_parquet(buf, index=False)
+    return buf.getvalue()
+
+
+CBD_COLS = ["rank", "team", "conf", "record", "barthag", "adj_o", "adj_o_rk", "adj_d", "adj_d_rk", "adj_tempo"]
+
+
+def cbd_rows(date):
+    out = []
+    for r in torvik_table(date):
+        out.append({"rank": r[0], "team": r[1], "conf": r[2], "record": r[3], "barthag": r[8], "adj_o": r[4],
+                    "adj_o_rk": 0, "adj_d": r[6], "adj_d_rk": 0, "adj_tempo": r[44], "date": date.isoformat(),
+                    "year": season_of(date)})
+    return out
+
+
+def mock_post(url, payload):
+    if os.environ.get("CBB_MOCK_CBD_DOWN"):
+        return resp({"error": "invalid"}, status=401)
+    if url.endswith("/auth/login"):
+        return resp({"api_key": "mockkey"})
+    if url.endswith("/auth/register"):
+        return resp({"ok": True}, status=201)
+    return resp(None, status=404, raw=b"")
+
+
 def mock_get(url, params):
     u = urlparse(url)
     path = u.path
+    if "cbbdata.com" in u.netloc:
+        season = int(params.get("year"))
+        if path.endswith("/torvik/ratings/archive"):
+            today = now().astimezone(dt.timezone(dt.timedelta(hours=-6))).date()
+            d, rows = dt.date(season - 1, 11, 1), []
+            while d <= min(dt.date(season, 4, 10), today):
+                rows += cbd_rows(d)
+                d += dt.timedelta(days=1)
+            return resp(None, raw=_parquet(rows))
+        if path.endswith("/torvik/player/season"):
+            import csv as _csv
+            rows = [{"player": r[0], "team": r[1], "g": float(r[3]), "min": float(r[4]), "porpag": float(r[28]),
+                     "dporpag": float(r[48])} for r in _csv.reader(io.StringIO(players_csv().decode()))]
+            return resp(None, raw=_parquet(rows))
+        return resp(None, status=404, raw=b"")
     if "barttorvik.com" in u.netloc:
         m = re.search(r"/timemachine/team_results/(\d{8})_team_results\.json\.gz", path)
         if m:
