@@ -4,12 +4,12 @@ import math
 import numpy as np
 import pandas as pd
 
-from common import side_eval
+from common import normalize, side_eval
 
-# Home courts at roughly 3,700 ft or higher (Torvik names)
-ALTITUDE = {"Air Force", "Wyoming", "Northern Arizona", "Colorado", "Denver", "Colorado St.", "Northern Colorado",
-            "Utah", "Utah St.", "BYU", "Weber St.", "Utah Valley", "Southern Utah", "New Mexico", "Montana St.",
-            "Idaho St.", "Nevada", "UTEP", "New Mexico St."}
+# Home courts at roughly 3,700 ft or higher (ESPN location names, normalized)
+ALTITUDE = {normalize(x) for x in ("Air Force", "Wyoming", "Northern Arizona", "Colorado", "Denver", "Colorado State",
+            "Northern Colorado", "Utah", "Utah State", "BYU", "Weber State", "Utah Valley", "Southern Utah", "New Mexico",
+            "Montana State", "Idaho State", "Nevada", "UTEP", "New Mexico State")}
 
 MARGIN_CANDIDATES = ["rest_diff", "alt", "home_conf", "m_efg", "m_tov", "m_orb", "m_ftr"]
 TOTAL_CANDIDATES = ["early", "neutral", "alt", "conf", "t_3par", "t_ftr", "t_orb", "t_tov"]
@@ -44,7 +44,7 @@ def team_game_long(games):
         return pd.DataFrame()
     rows = []
     for me, op in (("h", "a"), ("a", "h")):
-        d = pd.DataFrame({"date": g["date"], "team": g[f"{me}_torvik"]})
+        d = pd.DataFrame({"date": g["date"], "team": g[f"{me}_key"]})
         for b in box:
             d[b] = g[f"{me}_{b}"].values
             d["o_" + b] = g[f"{op}_{b}"].values
@@ -102,14 +102,14 @@ def attach_ff(games, ff):
     if ff is None or len(ff) == 0:
         return games
     for side in "ha":
-        f = ff.add_prefix(side + "_ff_").rename(columns={f"{side}_ff_date": "date", f"{side}_ff_team": f"{side}_torvik"})
-        games = games.merge(f, on=["date", f"{side}_torvik"], how="left")
+        f = ff.add_prefix(side + "_ff_").rename(columns={f"{side}_ff_date": "date", f"{side}_ff_team": f"{side}_key"})
+        games = games.merge(f, on=["date", f"{side}_key"], how="left")
     return games
 
 
 # ----------------------------------------------------------------- features
 def features(df):
-    """df needs h_/a_ adjo, adjd, adjt, avg_o, avg_t, neutral, conf, h_torvik, h_rest, a_rest, date;
+    """df needs h_/a_ adjo, adjd, adjt, avg_o, avg_t, neutral, conf, h_loc, h_rest, a_rest, date;
     optional h_ff_*/a_ff_* four factors. Returns a DataFrame of model features (same index)."""
     f = pd.DataFrame(index=df.index)
     poss = df["h_adjt"] * df["a_adjt"] / df["avg_t"]
@@ -126,7 +126,7 @@ def features(df):
     hr = df["h_rest"].fillna(7).clip(0, 7)
     ar = df["a_rest"].fillna(7).clip(0, 7)
     f["rest_diff"] = (hr - ar).clip(-4, 4)
-    f["alt"] = f["home"] * df["h_torvik"].isin(ALTITUDE).astype(float)
+    f["alt"] = f["home"] * df["h_loc"].fillna("").map(normalize).isin(ALTITUDE).astype(float)
     d = pd.to_datetime(df["date"])
     nov1 = pd.to_datetime((d.dt.year - (d.dt.month < 8).astype(int)).astype(str) + "-11-01")
     f["early"] = ((d - nov1).dt.days < 21).astype(float)

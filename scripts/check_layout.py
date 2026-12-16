@@ -3,7 +3,7 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-NEED = ["index.html", "requirements.txt", "team_aliases.json", "scripts/common.py", "scripts/sources.py",
+NEED = ["index.html", "requirements.txt", "scripts/common.py", "scripts/sources.py", "scripts/ratings.py",
         "scripts/model.py", "scripts/history.py", "scripts/fit_model.py", "scripts/build_data.py",
         ".github/workflows/update-data.yml"]
 missing = [f for f in NEED if not os.path.exists(os.path.join(ROOT, f))]

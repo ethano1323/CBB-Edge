@@ -14,11 +14,13 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(__file__))
 from common import DATA, HIST, cover_probs, load_json, now_ct, now_utc, payout, save_json, season_for
+import ratings as rt
 from history import add_rest, load_season, update_season
 from model import (DEFAULT_RULES, MARGIN_CANDIDATES, TOTAL_CANDIDATES, attach_ff, features, ff_asof,
                    team_game_long)
 
-SKIP_SEASONS = {2021}  # COVID season: few or no fans, home court distorted
+TRAIN_SKIP = {2021}  # COVID season (few or no fans): kept for ratings history, left out of fitting/backtest
+FIRST = 2016         # first season used for fitting (2015 is backfilled only as the prior)
 CHOOSE = lambda s: s <= 2022
 VALIDATE = lambda s: 2023 <= s <= 2026
 PRICE = -110
@@ -41,83 +43,49 @@ def parse_seasons(s):
 
 
 # ------------------------------------------------------------------ data
-def preflight(seasons):
-    """Fail in seconds, with one clear message, if the ratings source isn't reachable."""
-    from sources import SourceError, cbd_key, torvik_archive
-    try:
-        cbd_key()
-        for s in (seasons[0], seasons[-1]):
-            a = torvik_archive(s)
-            log(f"T-Rank archive {s}: {a['date'].min().date()} to {a['date'].max().date()}, {a['team'].nunique()} teams")
-    except SourceError as e:
-        raise SystemExit(f"STOPPED before backfilling: {e}")
-
-
-def check_sources(current):
-    """Coverage report for every season: never stops, prints one line per source."""
-    from sources import SourceError, cbd_get, cbd_key, normalize_ratings
-    try:
-        cbd_key()
-        log("cbbdata login: OK")
-    except SourceError as e:
-        log(f"cbbdata login: FAILED - {e}")
-        return
-    for s in range(2016, current + 1):
-        for path in ("/torvik/ratings/archive", "/torvik/ratings"):
-            try:
-                raw = cbd_get(path, year=s)
-                msg = f"{len(raw)} rows"
-                if "date" in raw.columns and len(raw):
-                    d = pd.to_datetime(raw["date"], errors="coerce")
-                    msg += f", dates {d.min().date()} to {d.max().date()} ({d.nunique()} days)"
-                if len(raw):
-                    col = next((c for c in ("adj_o", "adjoe") if c in raw.columns), None)
-                    if col:
-                        msg += f", median AdjO {pd.to_numeric(raw[col], errors='coerce').median():.1f}"
-            except SourceError as e:
-                msg = f"ERROR {e}"
-            log(f"{s} {path}: {msg}")
-    try:
-        raw = cbd_get("/torvik/player/season", year=current)
-        log(f"{current} /torvik/player/season: {len(raw)} rows; columns {list(raw.columns)[:40]}")
-    except SourceError as e:
-        log(f"{current} /torvik/player/season: ERROR {e}")
-
-
 def backfill(seasons, with_box):
-    preflight(seasons)
     today = now_ct().date()
+    current = season_for(today)
     meta = load_json(os.path.join(HIST, "meta.json"), {})
     complete = set(meta.get("complete", []))
     for s in seasons:
-        if s in complete:
+        if s in complete and not load_season(s).empty:
             continue
         through = min(dt.date(s, 4, 10), today - dt.timedelta(days=1))
         if through < dt.date(s - 1, 11, 1):
             continue
         log(f"Backfilling {s} through {through} ...")
-        df, um = update_season(s, through, with_box=with_box, log=log)
-        log(f"  {s}: {len(df)} games stored" + (f"; unmatched names: {list(um.values())[:8]}" if um else ""))
-        if through == dt.date(s, 4, 10):
+        df = update_season(s, through, with_box=with_box, players=(s == current), log=log)
+        log(f"  {s}: {len(df)} games stored")
+        if s == seasons[0] and df.empty:
+            raise SystemExit(f"STOPPED: ESPN returned no games for {s}. Send Claude the lines above.")
+        if through == dt.date(s, 4, 10) and not df.empty:
             meta = load_json(os.path.join(HIST, "meta.json"), {})
             meta["complete"] = sorted(set(meta.get("complete", [])) | {s})
             save_json(os.path.join(HIST, "meta.json"), meta, indent=0)
 
 
 def dataset(seasons):
-    parts = []
-    for s in seasons:
+    """Games with ratings as of each game date. Ratings start from last season's final ratings (the prior)."""
+    parts, prior = [], None
+    for s in range(min(seasons) - 1, max(seasons) + 1):
         df = load_season(s)
         if df.empty:
+            prior = None
             continue
-        df["season"] = s
-        df = add_rest(df)
-        df = attach_ff(df, ff_asof(team_game_long(df)))
-        parts.append(df)
+        if s in seasons and s not in TRAIN_SKIP:
+            asof = rt.season_asof(df, prior)
+            g = rt.attach(df, asof)
+            g["season"] = s
+            g = add_rest(g)
+            g = attach_ff(g, ff_asof(team_game_long(g)))
+            parts.append(g)
+            log(f"  ratings {s}: {len(g)} games")
+        prior = rt.final(df, prior)
     if not parts:
         raise SystemExit("No history found. Run without --no-backfill first.")
     df = pd.concat(parts, ignore_index=True)
-    df = df.dropna(subset=["h_adjo", "a_adjo", "hs", "as"]).reset_index(drop=True)
+    df = df.dropna(subset=["h_adjo", "a_adjo", "hs", "as"]).reset_index(drop=True)  # drops non-D1 opponents
     df["margin"] = df["hs"] - df["as"]
     df["points"] = df["hs"] + df["as"]
     F = features(df)
@@ -267,17 +235,13 @@ def main():
     ap.add_argument("--seasons", default=os.environ.get("FIT_SEASONS") or "")
     ap.add_argument("--no-backfill", action="store_true")
     ap.add_argument("--no-box", action="store_true")
-    ap.add_argument("--check", action="store_true", help="report data-source coverage and exit")
     a = ap.parse_args()
     current = season_for(now_ct().date())
-    if a.check:
-        check_sources(current)
-        return
-    seasons = [s for s in parse_seasons(a.seasons or f"2016-{current}") if s <= current and s not in SKIP_SEASONS]
+    seasons = [s for s in parse_seasons(a.seasons or f"{FIRST - 1}-{current}") if s <= current]
     if not a.no_backfill:
         backfill(seasons, with_box=not a.no_box)
 
-    df, F = dataset(seasons)
+    df, F = dataset([s for s in seasons if s >= min(FIRST, max(seasons) - 1)] if len(seasons) > 2 else seasons)
     seasons_arr = df["season"].to_numpy()
     hist_mask = np.ones(len(df), bool)  # fit on completed seasons + current season to date
     choose_mask = df["season"].map(CHOOSE).to_numpy()
@@ -361,6 +325,7 @@ def main():
     bt_out = {
         "updated": now_utc().isoformat(), "price": PRICE, "min_bets": MIN_BETS,
         "periods": {"choose": "2016-2022 (excl. 2021)", "validate": "2023-2026", "current": f"{current} to date"},
+        "ratings": "own adjusted efficiency ratings from ESPN box scores",
         "games": int(len(df)), "lined_games": int(la.sum()), "four_factor_coverage": round(ff_cov, 3),
         "selection": {"margin": m_log, "total": t_log}, "accuracy": acc, "rules": rules, "markets_enabled": enabled,
         "summary": groups, "per_season": per, "grid": grid_report,
