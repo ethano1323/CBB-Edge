@@ -1,0 +1,91 @@
+name: Update model data
+
+on:
+  schedule:
+    # Odds slots in Central time: 8:15 AM, 11:45 AM, 2:15 PM, 5:45 PM.
+    # Each cron fires at both the CST and CDT hour; the script keeps only the one that lands on the slot.
+    - cron: "15 13,14 * 1-4,11,12 *"
+    - cron: "45 16,17 * 1-4,11,12 *"
+    - cron: "15 19,20 * 1-4,11,12 *"
+    - cron: "45 22,23 * 1-4,11,12 *"
+    # Monthly refit in season: 1st of Dec, Jan, Feb, Mar at ~2 AM CT
+    - cron: "7 8 1 12,1,2,3 *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "force = pull odds now (2 credits) · no-odds = rebuild with last odds"
+        type: choice
+        options: [force, no-odds]
+        default: force
+      refit:
+        description: "Refit model + backtest (first run: 30-90 min)"
+        type: boolean
+        default: false
+      seasons:
+        description: "Seasons for the refit, by ending year (blank = 2016 to now)"
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cbb-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Check repo layout
+        run: python scripts/check_layout.py
+
+      - name: Decide what to run
+        id: plan
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "mode=${{ inputs.mode }}" >> $GITHUB_OUTPUT
+            echo "refit=${{ inputs.refit }}" >> $GITHUB_OUTPUT
+          elif [ "${{ github.event.schedule }}" = "7 8 1 12,1,2,3 *" ]; then
+            echo "mode=no-odds" >> $GITHUB_OUTPUT
+            echo "refit=true" >> $GITHUB_OUTPUT
+          else
+            echo "mode=auto" >> $GITHUB_OUTPUT
+            echo "refit=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Refit model + backtest
+        if: steps.plan.outputs.refit == 'true'
+        env:
+          FIT_SEASONS: ${{ inputs.seasons }}
+        run: python scripts/fit_model.py
+
+      - name: Build data
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          ALERT_MODES: ${{ vars.ALERT_MODES }}
+          ALERT_MIN_UNITS: ${{ vars.ALERT_MIN_UNITS }}
+          ODDS_MIN_REMAINING: ${{ vars.ODDS_MIN_REMAINING }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: python scripts/build_data.py --mode ${{ steps.plan.outputs.mode }}
+
+      - name: Commit updated data
+        run: |
+          git config user.name "cbb-edge-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A data
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "data: $(date -u +'%Y-%m-%d %H:%M') UTC" -q
+          for i in 1 2 3; do git pull --rebase -q && git push -q && exit 0; sleep 5; done
+          exit 1
