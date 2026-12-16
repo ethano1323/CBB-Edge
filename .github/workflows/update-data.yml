@@ -13,16 +13,16 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "force = pull odds now (2 credits) · no-odds = rebuild with last odds · check = test data sources only"
+        description: "force = pull odds now (2 credits) · no-odds = rebuild with last odds"
         type: choice
-        options: [force, no-odds, check]
+        options: [force, no-odds]
         default: force
       refit:
-        description: "Refit model + backtest (first run: 30-90 min)"
+        description: "Refit model + backtest (first run: 45-120 min)"
         type: boolean
         default: false
       seasons:
-        description: "Seasons for the refit, by ending year (blank = 2016 to now)"
+        description: "Seasons for the refit, by ending year (blank = 2015 to now; 2015 is the ratings prior only)"
         default: ""
 
 permissions:
@@ -64,29 +64,15 @@ jobs:
             echo "refit=false" >> $GITHUB_OUTPUT
           fi
 
-      - name: Check data sources
-        if: steps.plan.outputs.mode == 'check'
-        env:
-          CBD_USER: ${{ secrets.CBD_USER }}
-          CBD_PW: ${{ secrets.CBD_PW }}
-        run: python scripts/fit_model.py --check
-
       - name: Refit model + backtest
-        if: steps.plan.outputs.refit == 'true' && steps.plan.outputs.mode != 'check'
+        if: steps.plan.outputs.refit == 'true'
         env:
           FIT_SEASONS: ${{ inputs.seasons }}
-          CBD_USER: ${{ secrets.CBD_USER }}
-          CBD_PW: ${{ secrets.CBD_PW }}
-          CBD_EMAIL: ${{ secrets.CBD_EMAIL }}
         run: python scripts/fit_model.py
 
       - name: Build data
-        if: steps.plan.outputs.mode != 'check'
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
-          CBD_USER: ${{ secrets.CBD_USER }}
-          CBD_PW: ${{ secrets.CBD_PW }}
-          CBD_EMAIL: ${{ secrets.CBD_EMAIL }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           ALERT_MODES: ${{ vars.ALERT_MODES }}
           ALERT_MIN_UNITS: ${{ vars.ALERT_MIN_UNITS }}
@@ -95,7 +81,6 @@ jobs:
         run: python scripts/build_data.py --mode ${{ steps.plan.outputs.mode }}
 
       - name: Commit updated data
-        if: steps.plan.outputs.mode != 'check'
         run: |
           git config user.name "cbb-edge-bot"
           git config user.email "actions@users.noreply.github.com"
@@ -104,4 +89,5 @@ jobs:
           git commit -m "data: $(date -u +'%Y-%m-%d %H:%M') UTC" -q
           for i in 1 2 3; do git pull --rebase -q && git push -q && exit 0; sleep 5; done
           exit 1
+
 
