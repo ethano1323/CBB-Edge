@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CBB Edge Model</title>
+<style>
+:root{--bg:#0f1216;--panel:#171b21;--line:#2a3039;--text:#e6e9ee;--mut:#9aa3ae;--acc:#5aa9ff;--good:#3ecf8e;--bad:#ff6b6b;--warn:#f5b942;--both:#173527}
+@media (prefers-color-scheme: light){:root{--bg:#f6f7f9;--panel:#fff;--line:#dfe3e8;--text:#1b1f24;--mut:#5f6b78;--acc:#1f6fd1;--good:#13955f;--bad:#d64545;--warn:#b7791f;--both:#e3f6ec}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+header{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+h1{font-size:17px;margin:0}.mut{color:var(--mut)}.small{font-size:12px}
+nav{display:flex;gap:4px;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+nav button{background:none;border:1px solid transparent;color:var(--mut);padding:6px 10px;border-radius:6px;cursor:pointer;font:inherit}
+nav button.on{color:var(--text);border-color:var(--line);background:var(--panel)}
+main{padding:12px 16px;max-width:1400px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}th{font-size:12px;color:var(--mut);font-weight:600}
+tr.both td{background:var(--both)}.wrap{overflow-x:auto;margin:8px 0 16px}
+.pos{color:var(--good)}.neg{color:var(--bad)}.warn{color:var(--warn)}
+button.b{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer;font:inherit;font-size:12px}
+button.b.p{background:var(--acc);border-color:var(--acc);color:#fff}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.grow{flex:1}
+.pill{display:inline-block;padding:1px 7px;border-radius:10px;border:1px solid var(--line);font-size:11px;color:var(--mut)}
+.pill.g{color:var(--good);border-color:var(--good)}.pill.r{color:var(--bad);border-color:var(--bad)}.pill.y{color:var(--warn);border-color:var(--warn)}
+input,select{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit}
+input[type=number]{width:80px}input.wide{width:min(420px,100%)}
+.stats td,.stats th{padding:3px 8px}details summary{cursor:pointer}
+.kpi{display:inline-block;margin-right:18px}.kpi b{font-size:18px;display:block}
+#modal{position:fixed;inset:0;background:#0008;display:none;align-items:center;justify-content:center;z-index:20}
+#modal .card{min-width:300px;max-width:92vw}label{display:block;margin:6px 0}
+h2{font-size:15px;margin:16px 0 6px}h3{font-size:13px;margin:12px 0 4px;color:var(--mut)}
+</style>
+</head>
+<body>
+<header>
+  <h1>🏀 CBB Edge Model</h1>
+  <span class="mut small" id="meta">Loading…</span>
+  <span class="grow"></span>
+  <button class="b" id="refreshBtn" title="Pull fresh odds now (2 credits)">↻ Refresh odds</button>
+</header>
+<nav id="tabs"></nav>
+<main id="view"></main>
+<div id="modal"><div class="card" id="modalBody"></div></div>
+<script>
+"use strict";
+// ======================================================================= state
+const TABS = ["Plays","Games","Bet log","Skipped","Tracker","Model","Settings"];
+const LS = "cbbEdge.v1";
+let S = load(), D = null, R = {games:{}}, LOGP = {plays:{}}, BT = null, FITS = null, tab = "Plays", gameFilter = "";
+function load(){ try{ return Object.assign({bets:[],skips:[],inj:{},deleted:[],settings:{},updated:0}, JSON.parse(localStorage.getItem(LS)||"{}")); }catch(e){ return {bets:[],skips:[],inj:{},deleted:[],settings:{},updated:0}; } }
+function save(push=true){ S.updated = Date.now(); try{ localStorage.setItem(LS, JSON.stringify(S)); }catch(e){} if(push) syncPushSoon(); }
+const set = () => S.settings;
+const unit$ = () => +set().unit || 10;
+
+// ======================================================================= math (mirrors scripts/common.py + model.py)
+function erf(x){ const t=1/(1+0.3275911*Math.abs(x)); const y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x); return x>=0?y:-y; }
+const ncdf = x => 0.5*(1+erf(x/Math.SQRT2));
+const payout = a => a>0 ? a/100 : 100/(-a);
+function coverProbs(mu, s, t){
+  if (Math.abs(t-Math.round(t))<1e-9){ t=Math.round(t); const w=1-ncdf((t+0.5-mu)/s), l=ncdf((t-0.5-mu)/s); return [w,1-w-l,l]; }
+  const w=1-ncdf((t-mu)/s); return [w,0,1-w];
+}
+function sideEval(market, side, line, price, mu, s){
+  let w,p,l,gap;
+  if(market==="spread"){
+    if(side==="home"){ [w,p,l]=coverProbs(mu,s,-line); gap=mu+line; } else { [l,p,w]=coverProbs(mu,s,line); gap=line-mu; }
+  } else { [w,p,l]=coverProbs(mu,s,line); gap=mu-line; if(side==="under"){ [w,l]=[l,w]; gap=-gap; } }
+  return {p:w, push:p, ev:w*payout(price)-l, gap};
+}
+function rules(){ return set().rules || (D && D.fits.rules); }
+function injAdj(g){
+  const out = S.inj[g.id]||[]; let dm=0, dt=0;
+  for (const [side,sign] of [["home",-1],["away",1]]) for (const p of (g[side].players||[])) if (out.includes(side+"|"+p.n)) { dm += sign*((p.o||0)+(p.d||0)); dt += -(p.o||0)+(p.d||0); }
+  return {dm, dt, n: out.length};
+}
+function proj(g){
+  const a = injAdj(g), w = D.fits.w;
+  const pure = {margin: g.pure.margin + a.dm, total: g.pure.total + a.dt};
+  const c = g.cons;
+  const anch = {margin: c.spread!=null ? -c.spread + w.spread*(pure.margin + c.spread) : pure.margin,
+                total: c.total!=null ? c.total + w.total*(pure.total - c.total) : pure.total};
+  return {pure, anch, inj:a};
+}
+function bestSide(g, market, side, mu, s){
+  let best=null;
+  for (const b of g.books){
+    let line, price;
+    if(market==="spread"){ [line,price] = side==="home" ? [b.sh,b.shp] : [b.sa,b.sap]; }
+    else { line=b.t; price = side==="over"? b.op : b.up; }
+    if(line==null||price==null) continue;
+    const e = sideEval(market, side, line, price, mu, s);
+    if(!best || e.ev>best.ev) best = Object.assign({book:b.title||b.book, line, price}, e);
+  }
+  return best;
+}
+function evaluateGame(g){
+  const P = proj(g), sg = D.fits.sigma, r = rules(), out=[];
+  for (const [market, sides, key] of [["spread",["home","away"],"margin"],["total",["over","under"],"total"]]){
+    const rr = r[market];
+    for (const side of sides){
+      // best price by the market-anchored view, then judge both legs at that same book/line/price
+      const anch = bestSide(g, market, side, P.anch[key], sg[key+"_anch"]);
+      if(!anch) continue;
+      const pure = sideEval(market, side, anch.line, anch.price, P.pure[key], sg[key+"_pure"]);
+      const pureOk = rr.pure_on && pure.gap>=rr.pure_min && pure.gap<rr.pure_max && pure.ev>0;
+      const anchOk = rr.anch_on && anch.ev>=rr.anch_ev && pure.gap>0;  // pure model must agree on the side
+      if(!(pureOk||anchOk)) continue;
+      const u = r.units, units = (pureOk&&anchOk)||(anchOk&&anch.ev>=u.big_anch_ev) ? u.big : u.base;
+      const pick = anch;
+      out.push({game:g.id, market, side, book:pick.book, line:pick.line, price:pick.price, gap:pure.gap, ev_pure:pure.ev, ev_anch:anch.ev,
+        legs: pureOk&&anchOk?"both":pureOk?"pure":"anchored", units, flag: Math.abs(pure.gap)>r.flag_gap[market], inj:P.inj.n});
+    }
+  }
+  return out;
+}
+function gradeBet(market, side, line, hs, as){
+  const v = market==="spread" ? (side==="home"? hs-as : as-hs) + line : (hs+as-line)*(side==="over"?1:-1);
+  return v>0?1:v<0?-1:0;
+}
+
+// ======================================================================= formatting
+const fmtLine = l => l==null?"–": l===0?"PK": (l>0?"+":"")+(+l).toFixed(1).replace(/\.0$/,"");
+const fmtPrice = p => p==null?"–":(p>0?"+":"")+p;
+const pct = (x,d=1) => x==null||isNaN(x)?"–":(x>=0?"+":"")+(100*x).toFixed(d)+"%";
+const num = (x,d=1) => x==null||isNaN(x)?"–":(+x).toFixed(d);
+const cls = x => x>0?"pos":x<0?"neg":"";
+const esc = s => String(s??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ct = iso => new Date(iso).toLocaleString("en-US",{timeZone:"America/Chicago",weekday:"short",hour:"numeric",minute:"2-digit"});
+const ctDate = iso => new Date(iso).toLocaleDateString("en-CA",{timeZone:"America/Chicago"});
+const gameById = id => D.games.find(g=>g.id===id);
+function pickLabel(p, g){
+  if(p.market==="spread"){ const t = p.side==="home"? g.home : g.away; return `${t.short} ${fmtLine(p.line)}`; }
+  return `${p.side==="over"?"Over":"Under"} ${num(p.line,1).replace(/\.0$/,"")}`;
+}
+const matchup = g => `${g.away.short} @ ${g.home.short}${g.neutral?" (N)":""}`;
+const modelTxt = (g,P) => `${g.home.short} ${fmtLine(-P.pure.margin)} / ${num(P.pure.total)}`;
+const pkey = p => `${p.game}|${p.market}|${p.side}`;
+
+// ======================================================================= views
+function nav(){ document.getElementById("tabs").innerHTML = TABS.map(t=>`<button class="${t===tab?"on":""}" onclick="go('${t}')">${t}</button>`).join(""); }
+function go(t){ tab=t; nav(); render(); }
+function render(){
+  const v = document.getElementById("view");
+  if(!D){ v.innerHTML = `<div class="card">Loading data…</div>`; return; }
+  ({"Plays":vPlays,"Games":vGames,"Bet log":vBets,"Skipped":vSkips,"Tracker":vTracker,"Model":vModel,"Settings":vSettings})[tab](v);
+}
+
+function lineMove(g, market){
+  const m = g.move||{}, f=(m.first||{}), l=(m.last||{}), k = market==="spread"?"spread":"total";
+  if(f[k]==null||l[k]==null) return "";
+  if(f[k]===l[k]) return `<span class="mut">${market==="spread"?fmtLine(f[k]):f[k]}</span>`;
+  return `${market==="spread"?fmtLine(f[k]):f[k]}→${market==="spread"?fmtLine(l[k]):l[k]}`;
+}
+function moveOk(p, g){
+  const m=g.move||{}, f=(m.first||{}), l=(m.last||{}), k=p.market==="spread"?"spread":"total";
+  if(f[k]==null||l[k]==null||f[k]===l[k]) return "";
+  const d = l[k]-f[k];  // home spread / total change
+  const toward = p.market==="spread" ? (p.side==="home"? d<0 : d>0) : (p.side==="over"? d>0 : d<0);
+  return toward ? ` <span class="pos" title="Line moved toward this pick">✓</span>` : ` <span class="neg" title="Line moved away from this pick">✗</span>`;
+}
+
+function vPlays(v){
+  const skipped = new Set(S.skips.map(s=>s.key)), saved = new Set(S.bets.filter(b=>!S.deleted.includes(b.id)).map(b=>b.key));
+  const days = [...new Set(D.games.map(g=>g.date))].sort();
+  let html = `<div class="row small mut"><span>Plays use your rules (Settings). Green rows = both legs agree (1.5u). ⚠ = gap is unusually large: check injuries and news first.</span></div>`;
+  let any=false;
+  for(const day of days){
+    const rows=[];
+    for(const g of D.games.filter(g=>g.date===day && g.state==="pre")) for(const p of evaluateGame(g)) rows.push([p,g]);
+    rows.sort((a,b)=>a[1].start.localeCompare(b[1].start));
+    if(!rows.length) continue; any=true;
+    html += `<h2>${new Date(day+"T12:00").toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric"})} · ${rows.length} plays</h2><div class="wrap"><table><tr><th>Pick</th><th>Price @ book</th><th>Units</th><th>Gap</th><th>EV pure</th><th>EV anch.</th><th>Legs</th><th>Line move</th><th></th><th>Model</th></tr>`;
+    for(const [p,g] of rows){
+      const P = proj(g), k = pkey(p), done = saved.has(k)?`<span class="pill g">saved</span>`: skipped.has(k)?`<span class="pill">skipped</span>`:
+        `<button class="b p" onclick='saveBetUI(${JSON.stringify(p)})'>Save bet</button> <button class="b" onclick='skipUI(${JSON.stringify(p)})'>Skip…</button>`;
+      html += `<tr class="${p.legs==="both"?"both":""}"><td><b>${esc(pickLabel(p,g))}</b>${p.flag?' <span class="warn" title="Large gap: check inputs">⚠</span>':""}${p.inj?` <span class="pill y">${p.inj} out</span>`:""}<div class="mut small">${esc(matchup(g))} · ${ct(g.start)}</div></td>
+      <td>${fmtPrice(p.price)} @ ${esc(p.book)}</td><td>${p.units}u</td><td class="${cls(p.gap)}">${num(p.gap)}</td><td class="${cls(p.ev_pure)}">${pct(p.ev_pure)}</td>
+      <td class="${cls(p.ev_anch)}">${pct(p.ev_anch)}</td><td>${p.legs}</td><td>${lineMove(g,p.market)}${moveOk(p,g)}</td><td>${done}</td><td class="mut">${esc(modelTxt(g,P))}</td></tr>`;
+    }
+    html += `</table></div>`;
+  }
+  if(!any) html += `<div class="card">No plays right now. ${D.games.length? "Lines are posted but nothing passes your rules." : "No games with lines yet (lines usually post the day before)."}</div>`;
+  v.innerHTML = html;
+}
+
+function teamStats(g){
+  const r = (t,k,rk,d=1) => `${num(t[k],d)} <span class="mut small">(${t[rk]??"–"})</span>`;
+  const ff = (t,k) => t.ff? num(t.ff[k]) : "–";
+  const rows = [["T-Rank", t=>t.rank??"–"],["Adj. offense (rank)",t=>r(t,"adjo","adjo_rk")],["Adj. defense (rank)",t=>r(t,"adjd","adjd_rk")],
+    ["Adj. tempo (rank)",t=>r(t,"adjt","adjt_rk")],["SOS (rank)",t=>`${num(t.sos,3)} <span class="mut small">(${t.sos_rk??"–"})</span>`],
+    ["eFG% / allowed",t=>`${ff(t,"efg")} / ${ff(t,"efgd")}`],["TO% / forced",t=>`${ff(t,"tov")} / ${ff(t,"tovd")}`],
+    ["Off. reb% / allowed",t=>`${ff(t,"orb")} / ${ff(t,"orbd")}`],["FT rate / allowed",t=>`${ff(t,"ftr")} / ${ff(t,"ftrd")}`],
+    ["3PA rate / allowed",t=>`${ff(t,"3par")} / ${ff(t,"3pard")}`],["Days rest",t=>t.rest??"–"]];
+  return `<table class="stats"><tr><th></th><th>${esc(g.away.short)}</th><th>${esc(g.home.short)}</th></tr>${rows.map(([n,f])=>`<tr><td class="mut">${n}</td><td>${f(g.away)}</td><td>${f(g.home)}</td></tr>`).join("")}</table>`;
+}
+function injuryUI(g){
+  const out = S.inj[g.id]||[];
+  const side = s => (g[s].players||[]).map(p=>{ const k=s+"|"+p.n, on=out.includes(k);
+    return `<label class="small"><input type="checkbox" ${on?"checked":""} onchange='toggleInj(${JSON.stringify(g.id)},${JSON.stringify(k)})'> ${esc(p.n)} <span class="mut">· ${num(p.min,0)}% min · worth ${num((p.o||0)+(p.d||0))} pts</span></label>`; }).join("") || `<span class="mut small">No player data</span>`;
+  return `<div class="row" style="align-items:flex-start"><div class="grow"><h3>${esc(g.away.short)}</h3>${side("away")}</div><div class="grow"><h3>${esc(g.home.short)}</h3>${side("home")}</div></div>
+  <div class="small mut">Tick players who are newly out. Worth = points over a replacement player per game (Torvik). Ratings already reflect players who've missed many games.</div>`;
+}
+function toggleInj(gid, k){ const a = S.inj[gid] = S.inj[gid]||[]; const i=a.indexOf(k); i>=0? a.splice(i,1) : a.push(k); if(!a.length) delete S.inj[gid]; save(); render(); }
+function vGames(v){
+  const q = gameFilter.toLowerCase();
+  let html = `<div class="row"><input class="wide" placeholder="Filter by team…" value="${esc(gameFilter)}" oninput="gameFilter=this.value;render()"><span class="mut small">${D.games.length} games with lines · projections are from the home side</span></div>`;
+  for(const g of D.games.filter(g=>!q || (g.home.name+g.away.name+g.home.torvik+g.away.torvik).toLowerCase().includes(q))){
+    const P = proj(g), plays = g.state==="pre"? evaluateGame(g) : [];
+    const sideBtns = ["home","away"].map(s=>{ const b=bestSide(g,"spread",s,P.pure.margin,D.fits.sigma.margin_pure); return b?`<button class="b" onclick='saveBetUI(${JSON.stringify({game:g.id,market:"spread",side:s,line:b.line,price:b.price,book:b.book,units:1})})'>Bet ${esc(g[s].short)} ${fmtLine(b.line)}</button>`:""; }).join(" ")
+      + " " + ["over","under"].map(s=>{ const b=bestSide(g,"total",s,P.pure.total,D.fits.sigma.total_pure); return b?`<button class="b" onclick='saveBetUI(${JSON.stringify({game:g.id,market:"total",side:s,line:b.line,price:b.price,book:b.book,units:1})})'>Bet ${s} ${b.line}</button>`:""; }).join(" ");
+    html += `<div class="card"><details><summary><div class="row" style="display:inline-flex;width:calc(100% - 20px)">
+      <span class="mut small" style="width:90px">${ct(g.start)}</span><b class="grow">${esc(matchup(g))}</b>
+      <span>Line ${esc(g.home.short)} ${fmtLine(g.cons.spread)} / ${g.cons.total??"–"}</span>
+      <span>Model ${fmtLine(-P.pure.margin)} / ${num(P.pure.total)}</span>
+      <span class="mut">Anch. ${fmtLine(-P.anch.margin)} / ${num(P.anch.total)}</span>
+      ${plays.length?`<span class="pill g">${plays.length} play${plays.length>1?"s":""}</span>`:""}${P.inj.n?`<span class="pill y">${P.inj.n} out</span>`:""}${g.state!=="pre"?`<span class="pill">${g.state==="in"?"live":"final"}</span>`:""}
+    </div></summary>
+    <div class="row" style="align-items:flex-start;margin-top:8px"><div class="grow">${teamStats(g)}</div>
+    <div class="grow"><h3>Books (${g.books.length})</h3><table class="stats"><tr><th>Book</th><th>${esc(g.home.short)}</th><th>${esc(g.away.short)}</th><th>Total</th><th>O / U</th></tr>
+    ${g.books.map(b=>`<tr><td>${esc(b.title||b.book)}</td><td>${fmtLine(b.sh)} (${fmtPrice(b.shp)})</td><td>${fmtLine(b.sa)} (${fmtPrice(b.sap)})</td><td>${b.t??"–"}</td><td>${fmtPrice(b.op)} / ${fmtPrice(b.up)}</td></tr>`).join("")}</table>
+    <h3>Model inputs</h3><div class="small">Possessions ${num(g.feat.poss)} · efficiency margin ${fmtLine(-g.feat.base_margin)} · rest diff ${g.feat.rest_diff??"–"} · eFG edge ${num(g.feat.m_efg)} · TO edge ${num(g.feat.m_tov)} · reb edge ${num(g.feat.m_orb)}</div>
+    <div style="margin-top:8px">${sideBtns}</div></div></div>
+    <h3>Injuries</h3>${injuryUI(g)}</details></div>`;
+  }
+  v.innerHTML = html;
+}
+
+// --------------------------------------------------------------- bets
+function saveBetUI(p){
+  const g = gameById(p.game);
+  modal(`<h3>Save bet</h3><div><b>${esc(g?matchup(g):p.matchup||"")}</b> · ${esc(g?pickLabel(p,g):"")}</div>
+   <label>Line <input id="mLine" type="number" step="0.5" value="${p.line}"></label>
+   <label>Price <input id="mPrice" type="number" value="${p.price}"></label>
+   <label>Book <input id="mBook" value="${esc(p.book)}"></label>
+   <label>Units <input id="mUnits" type="number" step="0.5" value="${p.units||1}"> <span class="mut small">× $${unit$()}</span></label>
+   <div class="row" style="margin-top:10px"><button class="b p" id="mOk">Save</button><button class="b" onclick="closeModal()">Cancel</button></div>`);
+  document.getElementById("mOk").onclick = () => {
+    const line=+mLine.value, price=+mPrice.value, units=+mUnits.value;
+    S.bets.push({id: Date.now().toString(36)+Math.random().toString(36).slice(2,6), key:pkey(p), game:p.game, market:p.market, side:p.side,
+      line, price, book:mBook.value, units, unit$:unit$(), label: g?pickLabel(Object.assign({},p,{line}),g):"", matchup: g?matchup(g):"", start: g?g.start:"",
+      date: g?g.date:"", model: p.legs||"manual", ts: new Date().toISOString()});
+    save(); closeModal(); render();
+  };
+}
+function skipUI(p){
+  const g = gameById(p.game);
+  modal(`<h3>Skip ${esc(pickLabel(p,g))}</h3><label>Reason <select id="mWhy"><option>Injury / lineup news</option><option>Line moved</option><option>Don't trust the number</option><option>Low limits / book issue</option><option>Other</option></select></label>
+   <div class="row" style="margin-top:10px"><button class="b p" id="mOk">Skip</button><button class="b" onclick="closeModal()">Cancel</button></div>`);
+  document.getElementById("mOk").onclick = () => { S.skips.push({key:pkey(p), game:p.game, market:p.market, side:p.side, line:p.line, price:p.price, units:p.units,
+    label:pickLabel(p,g), matchup:matchup(g), date:g.date, reason:mWhy.value, ts:new Date().toISOString()}); save(); closeModal(); render(); };
+}
+function modal(h){ document.getElementById("modalBody").innerHTML=h; document.getElementById("modal").style.display="flex"; }
+function closeModal(){ document.getElementById("modal").style.display="none"; }
+function result(b){
+  const r = R.games[b.game]; if(!r) return null;
+  const res = gradeBet(b.market, b.side, b.line, r[3], r[4]);
+  const profit = res>0 ? b.units*payout(b.price) : res<0 ? -b.units : 0;
+  return {res, profit, score:`${r[4]}-${r[3]}`};
+}
+function summaryKpis(list, money=true){
+  let w=0,l=0,p=0,u=0,pr=0,$=0;
+  for(const b of list){ const r=result(b); if(!r) continue; r.res>0?w++:r.res<0?l++:p++; u+=b.units; pr+=r.profit; $+=r.profit*(b.unit$||unit$()); }
+  return `<span class="kpi"><b>${w}-${l}${p?"-"+p:""}</b><span class="mut small">record</span></span><span class="kpi"><b class="${cls(pr)}">${pr>=0?"+":""}${pr.toFixed(2)}u</b><span class="mut small">units</span></span>${money?`<span class="kpi"><b class="${cls($)}">${$>=0?"+":"-"}$${Math.abs($).toFixed(2)}</b><span class="mut small">profit</span></span>`:""}<span class="kpi"><b class="${cls(pr)}">${u?pct(pr/u):"–"}</b><span class="mut small">ROI</span></span>`;
+}
+function vBets(v){
+  const bets = S.bets.filter(b=>!S.deleted.includes(b.id)).sort((a,b)=>(b.start||b.ts).localeCompare(a.start||a.ts));
+  let html = `<div class="card">${summaryKpis(bets)}</div><div class="wrap"><table><tr><th>Date</th><th>Game</th><th>Pick</th><th>Price @ book</th><th>Units</th><th>Risk</th><th>Source</th><th>Result</th><th>Profit</th><th></th></tr>`;
+  for(const b of bets){ const r=result(b);
+    html += `<tr><td>${esc(b.date)}</td><td>${esc(b.matchup)}</td><td><b>${esc(b.label)}</b></td><td>${fmtPrice(b.price)} @ ${esc(b.book)}</td><td>${b.units}u</td><td>$${(b.units*(b.unit$||unit$())).toFixed(2)}</td><td class="mut">${esc(b.model)}</td>
+    <td>${r? (r.res>0?'<span class="pill g">W</span>':r.res<0?'<span class="pill r">L</span>':'<span class="pill">P</span>')+` <span class="mut small">${r.score}</span>` : '<span class="mut">pending</span>'}</td>
+    <td class="${r?cls(r.profit):""}">${r? (r.profit>=0?"+":"-")+"$"+Math.abs(r.profit*(b.unit$||unit$())).toFixed(2):""}</td><td><button class="b" onclick="delBet('${b.id}')">✕</button></td></tr>`; }
+  v.innerHTML = html + `</table></div>` + (bets.length?"":`<div class="card mut">No saved bets yet. Use <b>Save bet</b> on the Plays or Games tab.</div>`);
+}
+function delBet(id){ if(!S.deleted.includes(id)) S.deleted.push(id); save(); render(); }
+function vSkips(v){
+  const list = S.skips.slice().sort((a,b)=>b.ts.localeCompare(a.ts));
+  const byReason = {};
+  for(const s of list){ const r=result(s); if(!r) continue; const o=byReason[s.reason]=byReason[s.reason]||{n:0,pr:0,u:0}; o.n++; o.pr+=r.profit; o.u+=s.units; }
+  let html = `<div class="card">${summaryKpis(list,false)} <div class="small mut">How your skipped plays would have done at the price shown when you skipped them.</div></div>`;
+  html += Object.keys(byReason).length? `<div class="wrap"><table><tr><th>Reason</th><th>Graded</th><th>Units</th><th>ROI</th></tr>${Object.entries(byReason).map(([k,o])=>`<tr><td>${esc(k)}</td><td>${o.n}</td><td class="${cls(o.pr)}">${o.pr.toFixed(2)}u</td><td>${pct(o.pr/o.u)}</td></tr>`).join("")}</table></div>`:"";
+  html += `<div class="wrap"><table><tr><th>Date</th><th>Game</th><th>Pick</th><th>Price</th><th>Reason</th><th>Result</th><th></th></tr>${list.map(s=>{const r=result(s); return `<tr><td>${esc(s.date)}</td><td>${esc(s.matchup)}</td><td>${esc(s.label)}</td><td>${fmtPrice(s.price)}</td><td>${esc(s.reason)}</td><td>${r?(r.res>0?"W":r.res<0?"L":"P")+` (${r.score})`:"pending"}</td><td><button class="b" onclick="unskip('${s.key}')">Undo</button></td></tr>`;}).join("")}</table></div>`;
+  v.innerHTML = html;
+}
+function unskip(k){ S.skips = S.skips.filter(s=>s.key!==k); save(); render(); }
+
+// --------------------------------------------------------------- tracker
+function vTracker(v){
+  const all = Object.values(LOGP.plays||{}).sort((a,b)=>b.start.localeCompare(a.start));
+  const graded = all.filter(e=>e.result);
+  const agg = (sel, when) => { let w=0,l=0,u=0,pr=0; for(const e of sel){ const s=e[when], r=e.result[when]; r>0?w++:r<0?l++:0; u+=s.units; pr+= r>0? s.units*payout(s.price) : r<0? -s.units : 0; } return {n:sel.length,w,l,u,pr}; };
+  const groups = [["All",graded],["Spreads",graded.filter(e=>e.market==="spread")],["Totals",graded.filter(e=>e.market==="total")],
+    ["Both legs",graded.filter(e=>e.last.legs==="both")],["Pure only",graded.filter(e=>e.last.legs==="pure")],["Anchored only",graded.filter(e=>e.last.legs==="anchored")],
+    ["1u",graded.filter(e=>e.last.units===1)],["1.5u",graded.filter(e=>e.last.units===1.5)]];
+  let html = `<div class="small mut">Every play the model flagged with the default rules, graded at the first price it appeared and the last price before tip. This is the live test of the model.</div>
+  <div class="wrap"><table><tr><th>Group</th><th>Plays</th><th>First seen: W-L</th><th>Units</th><th>ROI</th><th>Last seen: W-L</th><th>Units</th><th>ROI</th></tr>`;
+  for(const [n,sel] of groups){ const f=agg(sel,"first"), l=agg(sel,"last"); html += `<tr><td>${n}</td><td>${sel.length}</td><td>${f.w}-${f.l}</td><td class="${cls(f.pr)}">${f.pr.toFixed(2)}</td><td>${f.u?pct(f.pr/f.u):"–"}</td><td>${l.w}-${l.l}</td><td class="${cls(l.pr)}">${l.pr.toFixed(2)}</td><td>${l.u?pct(l.pr/l.u):"–"}</td></tr>`; }
+  html += `</table></div><h2>Recent flagged plays</h2><div class="wrap"><table><tr><th>Date</th><th>Game</th><th>First seen</th><th>Last seen</th><th>Units</th><th>Legs</th><th>Final</th><th>Result</th></tr>`;
+  for(const e of all.slice(0,150)){ html += `<tr><td>${esc(e.date)}</td><td>${esc(e.matchup)}</td><td>${esc(e.label)} (${fmtPrice(e.first.price)})</td><td>${esc(e.label_last||e.label)} (${fmtPrice(e.last.price)})</td><td>${e.last.units}u</td><td>${e.last.legs}</td><td>${e.final?`${e.final[1]}-${e.final[0]}`:""}</td><td>${e.result?(e.result.last>0?'<span class="pill g">W</span>':e.result.last<0?'<span class="pill r">L</span>':'<span class="pill">P</span>'):'<span class="mut">pending</span>'}</td></tr>`; }
+  v.innerHTML = html + `</table></div>`;
+}
+
+// --------------------------------------------------------------- model
+async function vModel(v){
+  if(!BT){ v.innerHTML = `<div class="card">Loading backtest…</div>`; BT = await getJSON("data/backtest.json").catch(()=>({})); FITS = await getJSON("data/fits.json").catch(()=>null); if(tab!=="Model") return; }
+  const s = x => x&&x.bets? `${x.bets} · ${x.w}-${x.l}${x.p?"-"+x.p:""} · <span class="${cls(x.roi)}">${pct(x.roi)}</span>` : "–";
+  let html = "";
+  if(!BT.summary){ html += `<div class="card warn">No backtest yet. Run the workflow with <b>refit</b> (README, step 5).</div>`; }
+  else {
+    html += `<div class="card small">Backtest at ${BT.price} on ESPN's posted line. Rules chosen on <b>${BT.periods.choose}</b>, then checked on <b>${BT.periods.validate}</b> (not used to choose). ${BT.lined_games.toLocaleString()} games with a line out of ${BT.games.toLocaleString()}. Four-factor box-score coverage ${(100*BT.four_factor_coverage).toFixed(0)}%.</div>`;
+    const sm = BT.summary, rowsDef=[["All plays","all"],["Spreads","market_spread"],["Totals","market_total"],["Pure leg only","legs_pure"],["Anchored leg only","legs_anchored"],["Both legs agree","legs_both"],["1u plays","units_1.0"],["1.5u plays","units_1.5"]];
+    html += `<h2>Results with the chosen rules</h2><div class="wrap"><table><tr><th></th><th>Choose period</th><th>Check period</th><th>This season</th></tr>${rowsDef.map(([n,k])=>`<tr><td>${n}</td><td>${s(sm.choose[k])}</td><td>${s(sm.validate[k])}</td><td>${s(sm.current&&sm.current[k])}</td></tr>`).join("")}</table></div>`;
+    html += `<h2>By season</h2><div class="wrap"><table><tr><th>Season</th><th>Period</th><th>All</th><th>Spreads</th><th>Totals</th></tr>${BT.per_season.map(r=>`<tr><td>${r.season-1}-${String(r.season).slice(2)}</td><td class="mut">${r.period}</td><td>${s(r)}</td><td>${s(r.spread)}</td><td>${s(r.total)}</td></tr>`).join("")}</table></div>`;
+    const a=BT.accuracy, ar = (k)=>a[k]?`<td>${num(a[k].margin.pure,2)}</td><td>${num(a[k].margin.anchored,2)}</td><td>${num(a[k].margin.line,2)}</td><td>${num(a[k].total.pure,2)}</td><td>${num(a[k].total.anchored,2)}</td><td>${num(a[k].total.line,2)}</td>`:"";
+    html += `<h2>Accuracy (RMSE vs. final score, points; lower is better)</h2><div class="wrap"><table><tr><th></th><th>Margin: pure</th><th>anchored</th><th>line</th><th>Total: pure</th><th>anchored</th><th>line</th></tr>${["choose","validate","current"].map(k=>`<tr><td>${k}</td>${ar(k)}</tr>`).join("")}</table></div>`;
+    html += `<h2>Rules chosen</h2><div class="wrap"><table><tr><th>Market</th><th>Pure leg</th><th>Anchored leg</th><th>Status</th></tr>${["spread","total"].map(m=>{const r=BT.rules[m]; return `<tr><td>${m}</td><td>${r.pure_on?`gap ${r.pure_min}–${r.pure_max} pts`:"off"}</td><td>${r.anch_on?`EV ≥ ${pct(r.anch_ev,0)}`:"off"}</td><td>${BT.markets_enabled[m]?'<span class="pill g">on</span>':'<span class="pill r">off: no rule was profitable in the choose period</span>'}</td></tr>`;}).join("")}</table></div>`;
+    for(const m of ["spread","total"]){ const t=(BT.grid[m]||{}).top||[]; if(!t.length) continue;
+      html += `<details><summary class="small">Top ${t.length} of ${BT.grid[m].tested} ${m} rule sets tested</summary><div class="wrap"><table><tr><th>Pure</th><th>Anchored</th><th>Choose</th><th>Check</th></tr>${t.map(x=>`<tr><td>${x.rule.pure_on?`${x.rule.pure_min}–${x.rule.pure_max}`:"off"}</td><td>${x.rule.anch_on?pct(x.rule.anch_ev,0):"off"}</td><td>${s(x.choose)}</td><td>${s(x.validate)}</td></tr>`).join("")}</table></div></details>`; }
+  }
+  const f = FITS || D.fits;
+  if(f && f.margin){ const eq = (part,name) => `${name} = ${part.intercept?num(part.intercept,2)+" + ":""}${part.features.map((k,i)=>`${num(part.coef[i],3)}×${k}`).join(" + ")}`;
+    html += `<h2>Current model (fit ${esc(f.version)})</h2><div class="card small"><div>${eq(f.margin,"Home margin")}</div><div>${eq(f.total,"Total")}</div>
+    <div>Market-anchored = line + w × (pure − line): w spread ${f.w.spread}, total ${f.w.total}</div><div>Spread of outcomes (σ): margin ${f.sigma.margin_pure} pure / ${f.sigma.margin_anch} anchored · total ${f.sigma.total_pure} / ${f.sigma.total_anch}</div>
+    ${BT.selection?`<div style="margin-top:6px">Feature selection (RMSE): ${BT.selection.margin.map(x=>x.step+" "+x.rmse).join(" → ")} | ${BT.selection.total.map(x=>x.step+" "+x.rmse).join(" → ")}</div>`:""}</div>`; }
+  html += `<h2>Data health</h2><div class="card small">${Object.entries(D.diag.sources||{}).map(([k,x])=>`<div>${x.ok?"✅":"⚠️"} <b>${k}</b> ${esc(x.error||"")} ${x.using_cache_from?"(using cache from "+esc(x.using_cache_from)+")":""}</div>`).join("")}
+  ${Object.keys(D.diag.unmatched_teams||{}).length?`<div class="warn">Teams not matched to Torvik: ${esc(Object.values(D.diag.unmatched_teams).join(", "))}. See Settings → Team names.</div>`:""}
+  ${(D.diag.unmatched_odds||[]).length?`<div class="mut">Odds events not matched to an ESPN game: ${esc(D.diag.unmatched_odds.slice(0,10).join("; "))}</div>`:""}
+  ${(D.diag.no_projection||[]).length?`<div class="mut">No projection: ${esc(D.diag.no_projection.slice(0,10).join("; "))}</div>`:""}</div>`;
+  v.innerHTML = html;
+}
+
+// --------------------------------------------------------------- settings
+function vSettings(v){
+  const r = rules(), def = D.fits.rules;
+  const mk = m => `<tr><td>${m}</td><td><input type="checkbox" id="${m}_pure_on" ${r[m].pure_on?"checked":""}></td><td><input type="number" step="0.5" id="${m}_pure_min" value="${r[m].pure_min}"> – <input type="number" step="0.5" id="${m}_pure_max" value="${r[m].pure_max}"></td>
+    <td><input type="checkbox" id="${m}_anch_on" ${r[m].anch_on?"checked":""}></td><td><input type="number" step="0.01" id="${m}_anch_ev" value="${r[m].anch_ev}"></td><td><input type="number" step="0.5" id="${m}_flag" value="${r.flag_gap[m]}"></td></tr>`;
+  v.innerHTML = `<h2>Edge rules</h2><div class="small mut">Defaults come from the latest backtest (${set().rules?"<b class='warn'>you're using custom rules</b>":"currently using model defaults"}). Alerts and the Play tracker always use the defaults.</div>
+  <div class="wrap"><table><tr><th>Market</th><th>Pure on</th><th>Pure gap (pts)</th><th>Anchored on</th><th>Anchored EV ≥</th><th>⚠ flag gap ≥</th></tr>${mk("spread")}${mk("total")}</table></div>
+  <div class="row"><label>Base units <input type="number" step="0.5" id="u_base" value="${r.units.base}"></label><label>Big units <input type="number" step="0.5" id="u_big" value="${r.units.big}"></label><label>Big if anchored EV ≥ <input type="number" step="0.01" id="u_bigev" value="${r.units.big_anch_ev}"></label></div>
+  <div class="row"><button class="b p" onclick="saveRules()">Save rules</button><button class="b" onclick="delete S.settings.rules;save();render()">Reset to model defaults</button></div>
+  <h2>Unit size</h2><label>$ per unit <input type="number" id="unit" value="${unit$()}"></label><button class="b" onclick="S.settings.unit=+unit.value;save();render()">Save</button>
+  <h2>↻ Refresh odds button</h2><div class="small mut">Fine-grained GitHub token with this repo selected and <b>Actions: Read and write</b>. Each refresh costs 2 Odds API credits.</div>
+  <label>Repo (owner/name) <input class="wide" id="repo" value="${esc(set().repo||guessRepo())}"></label>
+  <label>Token <input class="wide" id="tok" type="password" value="${esc(set().token||"")}"></label><button class="b" onclick="S.settings.repo=repo.value.trim();S.settings.token=tok.value.trim();save();alert2('Saved')">Save</button>
+  <h2>Cross-device sync</h2><div class="small mut">Fine-grained token with <b>Gists: Read and write</b> (can be the same token). Bets, skips, injury ticks and settings sync.</div>
+  <label>Token <input class="wide" id="stok" type="password" value="${esc(set().syncToken||"")}"></label><button class="b" onclick="connectSync(stok.value.trim())">Connect</button> <span id="syncStatus" class="small mut">${set().gistId?"Connected (gist "+esc(set().gistId.slice(0,8))+"…)":""}</span>
+  <h2>Team names</h2><div class="small">${Object.keys(D.diag.unmatched_teams||{}).length? `Not matched: <b>${esc(Object.entries(D.diag.unmatched_teams).map(([id,n])=>n+" (ESPN id "+id+")").join(", "))}</b>.<br>Fix: edit <code>team_aliases.json</code> in the repo, e.g. <code>{"${esc(Object.keys(D.diag.unmatched_teams)[0])}": "Exact Torvik name"}</code>, then run the workflow.` : "All teams in games with lines are matched to Torvik. ✅"}</div>
+  <h2>Odds credits</h2><div class="small">${D.credits_remaining??"–"} Odds API credits left this month (shared with your NFL model). Scheduled pulls stop below the reserve (default 40).</div>`;
+}
+function saveRules(){
+  const g = id => document.getElementById(id), r = JSON.parse(JSON.stringify(rules()));
+  for(const m of ["spread","total"]){ r[m].pure_on=g(m+"_pure_on").checked; r[m].pure_min=+g(m+"_pure_min").value; r[m].pure_max=+g(m+"_pure_max").value; r[m].anch_on=g(m+"_anch_on").checked; r[m].anch_ev=+g(m+"_anch_ev").value; r.flag_gap[m]=+g(m+"_flag").value; }
+  r.units = {base:+u_base.value, big:+u_big.value, big_anch_ev:+u_bigev.value};
+  S.settings.rules = r; save(); render();
+}
+function alert2(t){ modal(`<div>${esc(t)}</div><div style="margin-top:10px"><button class="b" onclick="closeModal()">OK</button></div>`); }
+function guessRepo(){ const h=location.hostname, p=location.pathname.split("/").filter(Boolean); return h.endsWith("github.io") && p[0] ? `${h.split(".")[0]}/${p[0]}` : ""; }
+
+// ======================================================================= refresh + sync
+async function refreshOdds(){
+  const repo = set().repo||guessRepo(), tok = set().token;
+  if(!repo||!tok){ go("Settings"); alert2("Add your repo and a token under Settings → Refresh odds first."); return; }
+  const btn = document.getElementById("refreshBtn"); btn.disabled=true; btn.textContent="↻ Running…";
+  const before = D && D.updated;
+  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/update-data.yml/dispatches`, {method:"POST", headers:{Authorization:"Bearer "+tok, Accept:"application/vnd.github+json"}, body: JSON.stringify({ref:"main", inputs:{mode:"force"}})});
+  if(r.status!==204){ btn.disabled=false; btn.textContent="↻ Refresh odds"; alert2(`GitHub said ${r.status}. Check the token (Actions: Read and write) and the repo name.`); return; }
+  for(let i=0;i<30;i++){ await new Promise(s=>setTimeout(s,15000)); try{ const d = await getJSON("data/data.json"); if(d.updated!==before){ D=d; btn.disabled=false; btn.textContent="↻ Refresh odds"; header(); render(); return; } }catch(e){} }
+  btn.disabled=false; btn.textContent="↻ Refresh odds"; alert2("Still running. Reload the page in a minute (GitHub Pages can lag).");
+}
+let syncTimer=null;
+function syncPushSoon(){ if(!set().syncToken||!set().gistId) return; clearTimeout(syncTimer); syncTimer=setTimeout(syncPush, 1500); }
+const GH = (path, opt={}) => fetch("https://api.github.com"+path, Object.assign({headers:{Authorization:"Bearer "+set().syncToken, Accept:"application/vnd.github+json"}}, opt));
+async function connectSync(tok){
+  S.settings.syncToken = tok; save(false);
+  const st = document.getElementById("syncStatus");
+  try{
+    const list = await (await GH("/gists?per_page=100")).json();
+    if(!Array.isArray(list)) throw new Error(list.message||"bad token");
+    let g = list.find(x=>x.files && x.files["cbb-edge-sync.json"]);
+    if(!g){ const r = await GH("/gists",{method:"POST", body:JSON.stringify({description:"CBB Edge sync", public:false, files:{"cbb-edge-sync.json":{content:JSON.stringify(syncable())}}})}); g = await r.json(); }
+    S.settings.gistId = g.id; save(false); await syncPull(); await syncPush();
+    if(st) st.textContent = "Connected ✅";
+  }catch(e){ if(st) st.textContent = "Sync failed: "+e.message; }
+}
+function syncable(){ const s = JSON.parse(JSON.stringify(S)); delete s.settings.syncToken; delete s.settings.gistId; delete s.settings.token; return s; }
+async function syncPull(){
+  if(!set().syncToken||!set().gistId) return;
+  try{
+    const g = await (await GH("/gists/"+set().gistId)).json();
+    const remote = JSON.parse(g.files["cbb-edge-sync.json"].content||"{}");
+    const ids = new Set(S.bets.map(b=>b.id)); for(const b of remote.bets||[]) if(!ids.has(b.id)) S.bets.push(b);
+    const keys = new Set(S.skips.map(s=>s.key)); for(const s of remote.skips||[]) if(!keys.has(s.key)) S.skips.push(s);
+    S.deleted = [...new Set([...(S.deleted||[]), ...(remote.deleted||[])])];
+    if((remote.updated||0) > (S.updated||0)){ S.inj = remote.inj||{}; const keep = {syncToken:set().syncToken, gistId:set().gistId, token:set().token}; S.settings = Object.assign({}, remote.settings||{}, keep); }
+    save(false);
+  }catch(e){ console.log("sync pull failed", e); }
+}
+async function syncPush(){ try{ await GH("/gists/"+set().gistId, {method:"PATCH", body:JSON.stringify({files:{"cbb-edge-sync.json":{content:JSON.stringify(syncable())}}})}); }catch(e){ console.log("sync push failed", e); } }
+
+// ======================================================================= boot
+async function getJSON(p){ const r = await fetch(p+"?t="+Date.now(), {cache:"no-store"}); if(!r.ok) throw new Error(p+" "+r.status); return r.json(); }
+function header(){
+  const odds = D.odds_pulled ? `odds ${ct(D.odds_pulled)}` : "no odds pulled yet";
+  document.getElementById("meta").innerHTML = `Updated ${esc(D.updated_ct)} · ${odds} · ${D.credits_remaining??"–"} credits left · model fit ${esc(D.fits.version)}`;
+}
+async function boot(){
+  nav(); render();
+  document.getElementById("refreshBtn").onclick = refreshOdds;
+  document.getElementById("modal").onclick = e => { if(e.target.id==="modal") closeModal(); };
+  try{ D = await getJSON("data/data.json"); }catch(e){ document.getElementById("view").innerHTML = `<div class="card warn">No data yet. Run the GitHub workflow once (README, step 5).</div>`; return; }
+  [R, LOGP] = await Promise.all([getJSON("data/results.json").catch(()=>({games:{}})), getJSON("data/plays_log.json").catch(()=>({plays:{}}))]);
+  header(); render();
+  if(set().syncToken && set().gistId){ await syncPull(); render(); }
+}
+boot();
+</script>
+</body>
+</html>
