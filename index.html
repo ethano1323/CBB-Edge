@@ -189,7 +189,7 @@ function teamStats(g){
   const r = (t,k,rk,d=1) => `${num(t[k],d)} <span class="mut small">(${t[rk]??"–"})</span>`;
   const ff = (t,k) => t.ff? num(t.ff[k]) : "–";
   const rows = [["T-Rank", t=>t.rank??"–"],["Adj. offense (rank)",t=>r(t,"adjo","adjo_rk")],["Adj. defense (rank)",t=>r(t,"adjd","adjd_rk")],
-    ["Adj. tempo (rank)",t=>r(t,"adjt","adjt_rk")],["SOS (rank)",t=>`${num(t.sos,3)} <span class="mut small">(${t.sos_rk??"–"})</span>`],
+    ["Adj. tempo (rank)",t=>r(t,"adjt","adjt_rk")],["SOS: avg opp. net (rank)",t=>`${t.sos==null?"–":(t.sos>0?"+":"")+num(t.sos,1)} <span class="mut small">(${t.sos_rk??"–"})</span>`],
     ["eFG% / allowed",t=>`${ff(t,"efg")} / ${ff(t,"efgd")}`],["TO% / forced",t=>`${ff(t,"tov")} / ${ff(t,"tovd")}`],
     ["Off. reb% / allowed",t=>`${ff(t,"orb")} / ${ff(t,"orbd")}`],["FT rate / allowed",t=>`${ff(t,"ftr")} / ${ff(t,"ftrd")}`],
     ["3PA rate / allowed",t=>`${ff(t,"3par")} / ${ff(t,"3pard")}`],["Days rest",t=>t.rest??"–"]];
