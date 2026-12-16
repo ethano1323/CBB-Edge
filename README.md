@@ -1,27 +1,29 @@
-# College Basketball Edge Model (spreads + totals), v1.1
+# College Basketball Edge Model (spreads + totals), v1.2
 
 A static web app (GitHub Pages) plus a free scheduled data job (GitHub Actions), built like the NFL edge model. Four times a day in season it:
-1. Pulls **Bart Torvik T-Rank** ratings (adjusted offense, adjusted defense, adjusted tempo, T-Rank) through **cbbdata.com**, a free mirror of Torvik's data. SOS is computed from those ratings.
+1. Builds **opponent-adjusted ratings** from ESPN box scores, the same method KenPom and Torvik use: adjusted offense, adjusted defense, adjusted tempo, net rating rank and SOS.
 2. Adds season-to-date **Four Factors** (eFG%, turnover %, offensive rebound %, free-throw rate, 3-point attempt rate) from ESPN box scores, plus rest, altitude and neutral sites.
 3. Projects every Division I game that has a line two ways: **Pure model** and **Market-anchored**.
 4. Shops every US sportsbook, scores each side by gap (points) and expected value (EV), sizes plays at 1u / 1.5u, sends new plays to Discord, tracks every flagged play, and grades your saved bets.
 
 Everything runs on free data. No KenPom.
 
-## New in v1.1
-- **Torvik data now comes through cbbdata.** barttorvik.com blocks GitHub's servers, which is why the first refit found no ratings. Setup step 3 adds a free cbbdata account.
-- **Fails fast:** if the ratings source can't be reached, the refit stops in seconds with one clear line, instead of logging every date.
-- **SOS** is now the average adjusted net rating (AdjO − AdjD) of opponents faced so far.
-- **GitHub actions updated** to `checkout@v5` / `setup-python@v6`, which clears the Node.js 20 warning.
+## New in v1.2
+- **Ratings are computed here, from ESPN box scores.** barttorvik.com blocks GitHub's servers, and the cbbdata mirror has no 2026-27 data, so there's no free automated source of current T-Rank.
+  - The same calculation feeds the backtest and live games, so the model is tested on exactly the numbers it bets with.
+  - **The cbbdata secrets are no longer used.** You can delete `CBD_USER`, `CBD_PW` and `CBD_EMAIL`.
+- **Player values for injury ticks** now come from ESPN player box scores (Game Score above a replacement player).
+- **No team-name matching** is needed any more; teams are tracked by ESPN id. `team_aliases.json` is gone.
+- **Carried over from v1.1:** failures stop in seconds with one clear line, and the GitHub actions are on `checkout@v5` / `setup-python@v6`.
 
 ## What's automated vs. what you do
 
 | Item | Source | When |
 |---|---|---|
-| T-Rank ratings (AdjO, AdjD, tempo) + daily history | Torvik via cbbdata.com (free account) | Every run |
-| SOS (avg opponent net rating) | Computed from T-Rank + schedule | Every run |
+| Adjusted ratings (AdjO, AdjD, tempo, net rank) | Computed from ESPN box scores | Every run |
+| SOS (avg opponent net rating) | Computed from ratings + schedule | Every run |
 | Schedule, scores, box scores, neutral sites | ESPN public API (free) | Every run |
-| Player values for injuries | Torvik player stats via cbbdata | Once a day |
+| Player values for injuries | ESPN player box scores (Game Score) | Every run |
 | Odds from every US book (spreads + totals) | The Odds API (same free key as NFL) | 4 times a day, see below |
 | Discord alerts for new or upgraded plays | Discord webhook | After each odds pull |
 | Play tracker + grading of your saved bets | ESPN final scores | Automatic |
@@ -53,7 +55,7 @@ GitHub → **New repository** → name it `cbb-edge` → **Public** → **Add fi
 index.html
 README.md
 requirements.txt
-team_aliases.json
+scripts/ratings.py
 .gitignore
 scripts/common.py
 scripts/sources.py
@@ -72,19 +74,10 @@ If `.github` doesn't upload: **Add file → Create new file** → name it `.gith
 - **Settings → Pages →** Deploy from a branch → `main` / `(root)`.
 - **Settings → Actions → General → Workflow permissions →** Read and write.
 
-### 3. Secrets: Odds API key + cbbdata account
-Repo **Settings → Secrets and variables → Actions → New repository secret**, once for each:
+### 3. Odds API key (reuse your NFL key)
+Repo **Settings → Secrets and variables → Actions → New repository secret** → name `ODDS_API_KEY` → paste the same key the NFL repo uses.
 
-| Secret | Value |
-|---|---|
-| `ODDS_API_KEY` | the same key your NFL repo uses |
-| `CBD_USER` | a cbbdata username you make up (letters/numbers, e.g. `ethan_cbb`) |
-| `CBD_PW` | a new password you make up. Don't reuse an important one. |
-| `CBD_EMAIL` | your email. The first run uses it to **create the cbbdata account automatically**. |
-
-You never need to visit cbbdata.com. Each run logs in with these secrets. cbbdata may email you an API key; you can ignore it.
-
-**Already ran v1.0?** Upload the new files, add these three secrets, then rerun step 5.
+**Upgrading from v1.0/v1.1?** Upload the new files, delete `team_aliases.json` from the repo (optional; it's unused), then rerun step 5. Old history files are rebuilt automatically.
 
 ### 4. Discord alerts
 1. In your **NFL Edges** Discord server: **+** next to *Text Channels* → name it `cbb-edges`.
@@ -109,10 +102,10 @@ What an alert looks like:
 | `ODDS_MIN_REMAINING` | credits to keep in reserve | `40` |
 | `SITE_URL` | link at the end of alerts | none |
 
-### 5. First run: backfill, fit and backtest (30–90 minutes, once)
+### 5. First run: backfill, fit and backtest (45–120 minutes, once)
 **Actions → Update model data → Run workflow** → tick **Refit model** → mode `force` → Run.
 
-It first checks the cbbdata login and prints each season's T-Rank date range. Then it downloads 10 seasons (2015-16 to now, skipping the 2020-21 COVID season): about 55,000 ESPN box scores, plus each team's Torvik rating **from the day before each game**, so the backtest never uses information from after the game.
+It downloads 12 seasons of ESPN results, box scores and lines (2014-15 to now). 2014-15 is only the starting point for the ratings, and 2020-21 (COVID, few fans) is used for ratings but left out of fitting and the backtest. Ratings are rebuilt **as of each game date from earlier games only**, so the backtest never uses information from after the game. About 65,000 box scores in all.
 
 **Then check data health:** open the site → **Model** tab → *Data health*. Every source should show ✅. If any shows ⚠️, see Troubleshooting.
 
@@ -136,7 +129,7 @@ Same as NFL: a token with **Gists: Read and write** → site **Settings → Cros
 ## How the model works
 
 ```
-Torvik ratings from the day before the game (AdjO, AdjD per 100 possessions; AdjT possessions per 40 min)
+Adjusted ratings from games before this one (AdjO, AdjD = points per 100 possessions; AdjT = possessions per 40 min)
 
 possessions   = AdjT_home × AdjT_away / league avg tempo
 home eff.     = AdjO_home × AdjD_away / league avg efficiency      (same for away)
@@ -156,7 +149,10 @@ Market-anchored = consensus line + w × (pure − consensus)    w fitted on the 
 Probabilities   = normal distribution around each projection with the fitted spread (σ ≈ 10–11 pts)
 ```
 
-- **SOS and the early-season prior:** both are already inside Torvik's adjusted ratings. Ratings adjust for every opponent faced, and in-season T-Rank blends in preseason projections early on. The Games tab also shows SOS as the average net rating of opponents faced.
+- **How the ratings work:** every game gives points per 100 possessions = average + team offense − opponent defense + home edge, and possessions = average + both teams' tempo.
+  - Solved by weighted least squares; games from about 4 months earlier count half as much as recent ones.
+  - **Preseason prior:** each team starts from 65% of last season's offense/defense edge (80% for tempo), worth about 5 games. That anchors November, then fades as games are played.
+  - **SOS** is the average net rating of opponents faced so far.
 - **Fitting:** coefficients are fit with leave-one-season-out cross-validation, so each backtest season is predicted by a model that never saw it. The live model is then refit on every season.
 - **Where to see it:** the **Model** tab shows the current equations, σ, w, and the feature-selection steps.
 
@@ -189,21 +185,19 @@ Each side (e.g. "Under 151.5") is priced at the best book by the market-anchored
 | Problem | Fix |
 |---|---|
 | Fails at **Check repo layout** | The message names the missing file. Upload it into the right folder. |
-| **STOPPED before backfilling: cbbdata login failed** | Check `CBD_USER` / `CBD_PW`. On the very first run, also set `CBD_EMAIL` so the account gets created. |
-| **STOPPED … cbbdata … HTTP 4xx/5xx** or **columns not as expected** | cbbdata is down or changed its format. Send Claude the exact line. The fallback is building the same ratings from ESPN box scores. |
-| Data health: **T-Rank snapshot is from (date); cbbdata may have stopped updating** | Projections use that older snapshot. If it lasts more than a few days, tell Claude. |
-| Data health: **players (cbbdata) ⚠ columns not as expected** | Injury ticks are disabled until it's fixed; projections still work. Send Claude the column list from the message. |
-| **Teams not matched** (Settings → Team names) | Edit `team_aliases.json`, e.g. `{"Queens University": "Queens"}` or by ESPN id `{"2511": "Queens"}`, then run the workflow. Use the exact Torvik spelling from barttorvik.com. |
+| **STOPPED: ESPN returned no games for …** | ESPN blocked or changed its API. Send Claude the lines just above it. |
+| Data health: **ratings ⚠ no last-season history** | The refit (step 5) hasn't run yet, so early-season ratings have no prior. Run it. |
+| Data health: **players ⚠ no player box scores yet** | Normal right after the first refit; the next daily runs fill them in. Injury ticks show once they exist. |
 | **"only N credits left … skipped"** | Credits reset on the 1st. ↻ Refresh still works, or lower `ODDS_MIN_REMAINING`. |
 | Fails at **Commit updated data** (403) | Settings → Actions → General → Workflow permissions → Read and write. |
 | ↻ Refresh says 403/404 | The token needs this repo selected with Actions: Read and write. Check the repo name in Settings. |
 | No Discord messages | Check the `DISCORD_WEBHOOK_URL` secret. Alerts send only after odds pulls, and only once per play (again if it upgrades to 1.5u). |
-| First refit timed out | Run it again; finished seasons are saved, so it picks up where it stopped. Or shorten *Seasons*, e.g. `2019-2027`. |
+| First refit timed out | Run it again; finished seasons are saved, so it picks up where it stopped. Or shorten *Seasons*, e.g. `2018-2027`. |
 
 ## Files the workflow writes
-`data/data.json` (site), `data/results.json`, `data/plays_log.json` (tracker), `data/fits.json` (model), `data/backtest.json`, `data/hist/games_YYYY.csv.gz` (history), `data/team_map.json`, `data/odds_latest.json`, `data/odds_history.json`, `data/players.json`, `data/alerts_state.json`, `data/torvik_latest.json`.
+`data/data.json` (site), `data/results.json`, `data/plays_log.json` (tracker), `data/fits.json` (model), `data/backtest.json`, `data/hist/games_YYYY.csv.gz` (history), `data/odds_latest.json`, `data/odds_history.json`, `data/hist/players_YYYY.csv.gz` (this season's player box scores), `data/ratings_latest.json`, `data/alerts_state.json`.
 
 ## Offline test
-`CBB_MOCK=1 CBB_NOW=2026-12-15T14:20:00+00:00 ODDS_API_KEY=x CBD_USER=x CBD_PW=x python scripts/fit_model.py --seasons 2023-2027 && python scripts/build_data.py --mode force` runs the whole pipeline on a simulated league (`tests/mock_world.py`). This is how v1.0 and v1.1 were tested.
+`CBB_MOCK=1 CBB_NOW=2026-12-15T14:20:00+00:00 ODDS_API_KEY=x python scripts/fit_model.py --seasons 2023-2027 && python scripts/build_data.py --mode force` runs the whole pipeline on a simulated league (`tests/mock_world.py`). This is how every version was tested.
 
-Data: Bart Torvik T-Rank via cbbdata.com, ESPN, The Odds API. For entertainment and research. Not financial advice.
+Data: ESPN (results, box scores, lines), The Odds API. For entertainment and research. Not financial advice.

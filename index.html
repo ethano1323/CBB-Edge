@@ -188,7 +188,7 @@ function vPlays(v){
 function teamStats(g){
   const r = (t,k,rk,d=1) => `${num(t[k],d)} <span class="mut small">(${t[rk]??"–"})</span>`;
   const ff = (t,k) => t.ff? num(t.ff[k]) : "–";
-  const rows = [["T-Rank", t=>t.rank??"–"],["Adj. offense (rank)",t=>r(t,"adjo","adjo_rk")],["Adj. defense (rank)",t=>r(t,"adjd","adjd_rk")],
+  const rows = [["Rank (net rating)", t=>`${t.rank??"–"} <span class="mut small">(${t.net>0?"+":""}${num(t.net)})</span>`],["Adj. offense (rank)",t=>r(t,"adjo","adjo_rk")],["Adj. defense (rank)",t=>r(t,"adjd","adjd_rk")],
     ["Adj. tempo (rank)",t=>r(t,"adjt","adjt_rk")],["SOS: avg opp. net (rank)",t=>`${t.sos==null?"–":(t.sos>0?"+":"")+num(t.sos,1)} <span class="mut small">(${t.sos_rk??"–"})</span>`],
     ["eFG% / allowed",t=>`${ff(t,"efg")} / ${ff(t,"efgd")}`],["TO% / forced",t=>`${ff(t,"tov")} / ${ff(t,"tovd")}`],
     ["Off. reb% / allowed",t=>`${ff(t,"orb")} / ${ff(t,"orbd")}`],["FT rate / allowed",t=>`${ff(t,"ftr")} / ${ff(t,"ftrd")}`],
@@ -200,13 +200,13 @@ function injuryUI(g){
   const side = s => (g[s].players||[]).map(p=>{ const k=s+"|"+p.n, on=out.includes(k);
     return `<label class="small"><input type="checkbox" ${on?"checked":""} onchange='toggleInj(${JSON.stringify(g.id)},${JSON.stringify(k)})'> ${esc(p.n)} <span class="mut">· ${num(p.min,0)}% min · worth ${num((p.o||0)+(p.d||0))} pts</span></label>`; }).join("") || `<span class="mut small">No player data</span>`;
   return `<div class="row" style="align-items:flex-start"><div class="grow"><h3>${esc(g.away.short)}</h3>${side("away")}</div><div class="grow"><h3>${esc(g.home.short)}</h3>${side("home")}</div></div>
-  <div class="small mut">Tick players who are newly out. Worth = points over a replacement player per game (Torvik). Ratings already reflect players who've missed many games.</div>`;
+  <div class="small mut">Tick players who are newly out. Worth = estimated points per game over a replacement player (Game Score from ESPN box scores). Ratings already reflect players who've missed many games.</div>`;
 }
 function toggleInj(gid, k){ const a = S.inj[gid] = S.inj[gid]||[]; const i=a.indexOf(k); i>=0? a.splice(i,1) : a.push(k); if(!a.length) delete S.inj[gid]; save(); render(); }
 function vGames(v){
   const q = gameFilter.toLowerCase();
   let html = `<div class="row"><input class="wide" placeholder="Filter by team…" value="${esc(gameFilter)}" oninput="gameFilter=this.value;render()"><span class="mut small">${D.games.length} games with lines · projections are from the home side</span></div>`;
-  for(const g of D.games.filter(g=>!q || (g.home.name+g.away.name+g.home.torvik+g.away.torvik).toLowerCase().includes(q))){
+  for(const g of D.games.filter(g=>!q || (g.home.name+g.away.name).toLowerCase().includes(q))){
     const P = proj(g), plays = g.state==="pre"? evaluateGame(g) : [];
     const sideBtns = ["home","away"].map(s=>{ const b=bestSide(g,"spread",s,P.pure.margin,D.fits.sigma.margin_pure); return b?`<button class="b" onclick='saveBetUI(${JSON.stringify({game:g.id,market:"spread",side:s,line:b.line,price:b.price,book:b.book,units:1})})'>Bet ${esc(g[s].short)} ${fmtLine(b.line)}</button>`:""; }).join(" ")
       + " " + ["over","under"].map(s=>{ const b=bestSide(g,"total",s,P.pure.total,D.fits.sigma.total_pure); return b?`<button class="b" onclick='saveBetUI(${JSON.stringify({game:g.id,market:"total",side:s,line:b.line,price:b.price,book:b.book,units:1})})'>Bet ${s} ${b.line}</button>`:""; }).join(" ");
@@ -324,7 +324,6 @@ async function vModel(v){
     <div>Market-anchored = line + w × (pure − line): w spread ${f.w.spread}, total ${f.w.total}</div><div>Spread of outcomes (σ): margin ${f.sigma.margin_pure} pure / ${f.sigma.margin_anch} anchored · total ${f.sigma.total_pure} / ${f.sigma.total_anch}</div>
     ${BT.selection?`<div style="margin-top:6px">Feature selection (RMSE): ${BT.selection.margin.map(x=>x.step+" "+x.rmse).join(" → ")} | ${BT.selection.total.map(x=>x.step+" "+x.rmse).join(" → ")}</div>`:""}</div>`; }
   html += `<h2>Data health</h2><div class="card small">${Object.entries(D.diag.sources||{}).map(([k,x])=>`<div>${x.ok?"✅":"⚠️"} <b>${k}</b> ${esc(x.error||"")} ${x.using_cache_from?"(using cache from "+esc(x.using_cache_from)+")":""}</div>`).join("")}
-  ${Object.keys(D.diag.unmatched_teams||{}).length?`<div class="warn">Teams not matched to Torvik: ${esc(Object.values(D.diag.unmatched_teams).join(", "))}. See Settings → Team names.</div>`:""}
   ${(D.diag.unmatched_odds||[]).length?`<div class="mut">Odds events not matched to an ESPN game: ${esc(D.diag.unmatched_odds.slice(0,10).join("; "))}</div>`:""}
   ${(D.diag.no_projection||[]).length?`<div class="mut">No projection: ${esc(D.diag.no_projection.slice(0,10).join("; "))}</div>`:""}</div>`;
   v.innerHTML = html;
@@ -345,7 +344,6 @@ function vSettings(v){
   <label>Token <input class="wide" id="tok" type="password" value="${esc(set().token||"")}"></label><button class="b" onclick="S.settings.repo=repo.value.trim();S.settings.token=tok.value.trim();save();alert2('Saved')">Save</button>
   <h2>Cross-device sync</h2><div class="small mut">Fine-grained token with <b>Gists: Read and write</b> (can be the same token). Bets, skips, injury ticks and settings sync.</div>
   <label>Token <input class="wide" id="stok" type="password" value="${esc(set().syncToken||"")}"></label><button class="b" onclick="connectSync(stok.value.trim())">Connect</button> <span id="syncStatus" class="small mut">${set().gistId?"Connected (gist "+esc(set().gistId.slice(0,8))+"…)":""}</span>
-  <h2>Team names</h2><div class="small">${Object.keys(D.diag.unmatched_teams||{}).length? `Not matched: <b>${esc(Object.entries(D.diag.unmatched_teams).map(([id,n])=>n+" (ESPN id "+id+")").join(", "))}</b>.<br>Fix: edit <code>team_aliases.json</code> in the repo, e.g. <code>{"${esc(Object.keys(D.diag.unmatched_teams)[0])}": "Exact Torvik name"}</code>, then run the workflow.` : "All teams in games with lines are matched to Torvik. ✅"}</div>
   <h2>Odds credits</h2><div class="small">${D.credits_remaining??"–"} Odds API credits left this month (shared with your NFL model). Scheduled pulls stop below the reserve (default 40).</div>`;
 }
 function saveRules(){
