@@ -1,0 +1,1169 @@
+{
+ "updated": "2026-12-16T04:40:43.123587+00:00",
+ "price": -110,
+ "min_bets": 300,
+ "periods": {
+  "choose": "2016-2022 (excl. 2021)",
+  "validate": "2023-2026",
+  "current": "2027 to date"
+ },
+ "ratings": "own adjusted efficiency ratings from ESPN box scores",
+ "games": 58059,
+ "lined_games": 40794,
+ "four_factor_coverage": 0.999,
+ "selection": {
+  "margin": [
+   {
+    "step": "base",
+    "features": [
+     "base_margin",
+     "home"
+    ],
+    "rmse": 11.515
+   },
+   {
+    "step": "+home_conf",
+    "features": [
+     "base_margin",
+     "home",
+     "home_conf"
+    ],
+    "rmse": 11.45
+   },
+   {
+    "step": "+m_efg",
+    "features": [
+     "base_margin",
+     "home",
+     "home_conf",
+     "m_efg"
+    ],
+    "rmse": 11.427
+   }
+  ],
+  "total": [
+   {
+    "step": "base",
+    "features": [
+     "base_total"
+    ],
+    "rmse": 17.294
+   }
+  ]
+ },
+ "accuracy": {
+  "choose": {
+   "games": 28452,
+   "margin": {
+    "pure": 11.38503366906123,
+    "anchored": 11.15386681599231,
+    "line": 11.242892220175525
+   },
+   "total": {
+    "pure": 17.09777506905355,
+    "anchored": 17.0374456704325,
+    "line": 17.581215160917246
+   }
+  },
+  "validate": {
+   "games": 10480,
+   "margin": {
+    "pure": 11.51002446313774,
+    "anchored": 11.223265075208301,
+    "line": 11.24060676556276
+   },
+   "total": {
+    "pure": 16.8166543258867,
+    "anchored": 16.695233965518753,
+    "line": 16.581518578759933
+   }
+  },
+  "current": {
+   "games": 1862,
+   "margin": {
+    "pure": 13.230562443955918,
+    "anchored": 11.968068843989188,
+    "line": 11.69807929004852
+   },
+   "total": {
+    "pure": 17.358710053263476,
+    "anchored": 17.10270805318089,
+    "line": 16.80109677510375
+   }
+  }
+ },
+ "rules": {
+  "spread": {
+   "pure_on": false,
+   "pure_min": 4.0,
+   "pure_max": 8.0,
+   "anch_on": true,
+   "anch_ev": 0.08
+  },
+  "total": {
+   "pure_on": true,
+   "pure_min": 4.0,
+   "pure_max": 8.0,
+   "anch_on": false,
+   "anch_ev": 0.05
+  },
+  "units": {
+   "base": 1.0,
+   "big": 1.5,
+   "big_anch_ev": 0.08
+  },
+  "flag_gap": {
+   "spread": 8.0,
+   "total": 10.0
+  }
+ },
+ "markets_enabled": {
+  "spread": true,
+  "total": true
+ },
+ "summary": {
+  "choose": {
+   "all": {
+    "bets": 7075,
+    "w": 3824,
+    "l": 3145,
+    "p": 106,
+    "units": 8768.5,
+    "profit": 481.05,
+    "roi": 0.0549
+   },
+   "market_spread": {
+    "bets": 3387,
+    "w": 1899,
+    "l": 1427,
+    "p": 61,
+    "units": 5080.5,
+    "profit": 449.05,
+    "roi": 0.0884
+   },
+   "market_total": {
+    "bets": 3688,
+    "w": 1925,
+    "l": 1718,
+    "p": 45,
+    "units": 3688.0,
+    "profit": 32.0,
+    "roi": 0.0087
+   },
+   "legs_pure": {
+    "bets": 3688,
+    "w": 1925,
+    "l": 1718,
+    "p": 45,
+    "units": 3688.0,
+    "profit": 32.0,
+    "roi": 0.0087
+   },
+   "legs_anchored": {
+    "bets": 3387,
+    "w": 1899,
+    "l": 1427,
+    "p": 61,
+    "units": 5080.5,
+    "profit": 449.05,
+    "roi": 0.0884
+   },
+   "legs_both": {
+    "bets": 0,
+    "w": 0,
+    "l": 0,
+    "p": 0,
+    "units": 0,
+    "profit": 0,
+    "roi": null
+   },
+   "units_1.0": {
+    "bets": 3688,
+    "w": 1925,
+    "l": 1718,
+    "p": 45,
+    "units": 3688.0,
+    "profit": 32.0,
+    "roi": 0.0087
+   },
+   "units_1.5": {
+    "bets": 3387,
+    "w": 1899,
+    "l": 1427,
+    "p": 61,
+    "units": 5080.5,
+    "profit": 449.05,
+    "roi": 0.0884
+   }
+  },
+  "validate": {
+   "all": {
+    "bets": 3215,
+    "w": 1699,
+    "l": 1496,
+    "p": 20,
+    "units": 3809.5,
+    "profit": 64.77,
+    "roi": 0.017
+   },
+   "market_spread": {
+    "bets": 1189,
+    "w": 633,
+    "l": 543,
+    "p": 13,
+    "units": 1783.5,
+    "profit": 48.68,
+    "roi": 0.0273
+   },
+   "market_total": {
+    "bets": 2026,
+    "w": 1066,
+    "l": 953,
+    "p": 7,
+    "units": 2026.0,
+    "profit": 16.09,
+    "roi": 0.0079
+   },
+   "legs_pure": {
+    "bets": 2026,
+    "w": 1066,
+    "l": 953,
+    "p": 7,
+    "units": 2026.0,
+    "profit": 16.09,
+    "roi": 0.0079
+   },
+   "legs_anchored": {
+    "bets": 1189,
+    "w": 633,
+    "l": 543,
+    "p": 13,
+    "units": 1783.5,
+    "profit": 48.68,
+    "roi": 0.0273
+   },
+   "legs_both": {
+    "bets": 0,
+    "w": 0,
+    "l": 0,
+    "p": 0,
+    "units": 0,
+    "profit": 0,
+    "roi": null
+   },
+   "units_1.0": {
+    "bets": 2026,
+    "w": 1066,
+    "l": 953,
+    "p": 7,
+    "units": 2026.0,
+    "profit": 16.09,
+    "roi": 0.0079
+   },
+   "units_1.5": {
+    "bets": 1189,
+    "w": 633,
+    "l": 543,
+    "p": 13,
+    "units": 1783.5,
+    "profit": 48.68,
+    "roi": 0.0273
+   }
+  },
+  "current": {
+   "all": {
+    "bets": 1283,
+    "w": 636,
+    "l": 647,
+    "p": 0,
+    "units": 1657.5,
+    "profit": -96.82,
+    "roi": -0.0584
+   },
+   "market_spread": {
+    "bets": 749,
+    "w": 363,
+    "l": 386,
+    "p": 0,
+    "units": 1123.5,
+    "profit": -84.0,
+    "roi": -0.0748
+   },
+   "market_total": {
+    "bets": 534,
+    "w": 273,
+    "l": 261,
+    "p": 0,
+    "units": 534.0,
+    "profit": -12.82,
+    "roi": -0.024
+   },
+   "legs_pure": {
+    "bets": 534,
+    "w": 273,
+    "l": 261,
+    "p": 0,
+    "units": 534.0,
+    "profit": -12.82,
+    "roi": -0.024
+   },
+   "legs_anchored": {
+    "bets": 749,
+    "w": 363,
+    "l": 386,
+    "p": 0,
+    "units": 1123.5,
+    "profit": -84.0,
+    "roi": -0.0748
+   },
+   "legs_both": {
+    "bets": 0,
+    "w": 0,
+    "l": 0,
+    "p": 0,
+    "units": 0,
+    "profit": 0,
+    "roi": null
+   },
+   "units_1.0": {
+    "bets": 534,
+    "w": 273,
+    "l": 261,
+    "p": 0,
+    "units": 534.0,
+    "profit": -12.82,
+    "roi": -0.024
+   },
+   "units_1.5": {
+    "bets": 749,
+    "w": 363,
+    "l": 386,
+    "p": 0,
+    "units": 1123.5,
+    "profit": -84.0,
+    "roi": -0.0748
+   }
+  }
+ },
+ "per_season": [
+  {
+   "season": 2016,
+   "period": "choose",
+   "bets": 421,
+   "w": 237,
+   "l": 171,
+   "p": 13,
+   "units": 614.5,
+   "profit": 64.59,
+   "roi": 0.1051,
+   "spread": {
+    "bets": 387,
+    "w": 217,
+    "l": 157,
+    "p": 13,
+    "units": 580.5,
+    "profit": 60.41,
+    "roi": 0.1041
+   },
+   "total": {
+    "bets": 34,
+    "w": 20,
+    "l": 14,
+    "p": 0,
+    "units": 34.0,
+    "profit": 4.18,
+    "roi": 0.123
+   }
+  },
+  {
+   "season": 2017,
+   "period": "choose",
+   "bets": 453,
+   "w": 238,
+   "l": 206,
+   "p": 9,
+   "units": 637.0,
+   "profit": 11.23,
+   "roi": 0.0176,
+   "spread": {
+    "bets": 368,
+    "w": 190,
+    "l": 171,
+    "p": 7,
+    "units": 552.0,
+    "profit": 2.59,
+    "roi": 0.0047
+   },
+   "total": {
+    "bets": 85,
+    "w": 48,
+    "l": 35,
+    "p": 2,
+    "units": 85.0,
+    "profit": 8.64,
+    "roi": 0.1016
+   }
+  },
+  {
+   "season": 2018,
+   "period": "choose",
+   "bets": 1242,
+   "w": 659,
+   "l": 565,
+   "p": 18,
+   "units": 1488.0,
+   "profit": 53.14,
+   "roi": 0.0357,
+   "spread": {
+    "bets": 492,
+    "w": 274,
+    "l": 211,
+    "p": 7,
+    "units": 738.0,
+    "profit": 57.14,
+    "roi": 0.0774
+   },
+   "total": {
+    "bets": 750,
+    "w": 385,
+    "l": 354,
+    "p": 11,
+    "units": 750.0,
+    "profit": -4.0,
+    "roi": -0.0053
+   }
+  },
+  {
+   "season": 2019,
+   "period": "choose",
+   "bets": 1558,
+   "w": 811,
+   "l": 720,
+   "p": 27,
+   "units": 1833.0,
+   "profit": 29.36,
+   "roi": 0.016,
+   "spread": {
+    "bets": 550,
+    "w": 295,
+    "l": 244,
+    "p": 11,
+    "units": 825.0,
+    "profit": 36.27,
+    "roi": 0.044
+   },
+   "total": {
+    "bets": 1008,
+    "w": 516,
+    "l": 476,
+    "p": 16,
+    "units": 1008.0,
+    "profit": -6.91,
+    "roi": -0.0069
+   }
+  },
+  {
+   "season": 2020,
+   "period": "choose",
+   "bets": 1530,
+   "w": 828,
+   "l": 682,
+   "p": 20,
+   "units": 1873.0,
+   "profit": 106.45,
+   "roi": 0.0568,
+   "spread": {
+    "bets": 686,
+    "w": 391,
+    "l": 284,
+    "p": 11,
+    "units": 1029.0,
+    "profit": 107.18,
+    "roi": 0.1042
+   },
+   "total": {
+    "bets": 844,
+    "w": 437,
+    "l": 398,
+    "p": 9,
+    "units": 844.0,
+    "profit": -0.73,
+    "roi": -0.0009
+   }
+  },
+  {
+   "season": 2022,
+   "period": "choose",
+   "bets": 1871,
+   "w": 1051,
+   "l": 801,
+   "p": 19,
+   "units": 2323.0,
+   "profit": 216.27,
+   "roi": 0.0931,
+   "spread": {
+    "bets": 904,
+    "w": 532,
+    "l": 360,
+    "p": 12,
+    "units": 1356.0,
+    "profit": 185.45,
+    "roi": 0.1368
+   },
+   "total": {
+    "bets": 967,
+    "w": 519,
+    "l": 441,
+    "p": 7,
+    "units": 967.0,
+    "profit": 30.82,
+    "roi": 0.0319
+   }
+  },
+  {
+   "season": 2023,
+   "period": "validate",
+   "bets": 1747,
+   "w": 927,
+   "l": 800,
+   "p": 20,
+   "units": 2153.0,
+   "profit": 60.36,
+   "roi": 0.028,
+   "spread": {
+    "bets": 812,
+    "w": 437,
+    "l": 362,
+    "p": 13,
+    "units": 1218.0,
+    "profit": 52.91,
+    "roi": 0.0434
+   },
+   "total": {
+    "bets": 935,
+    "w": 490,
+    "l": 438,
+    "p": 7,
+    "units": 935.0,
+    "profit": 7.45,
+    "roi": 0.008
+   }
+  },
+  {
+   "season": 2026,
+   "period": "validate",
+   "bets": 1468,
+   "w": 772,
+   "l": 696,
+   "p": 0,
+   "units": 1656.5,
+   "profit": 4.41,
+   "roi": 0.0027,
+   "spread": {
+    "bets": 377,
+    "w": 196,
+    "l": 181,
+    "p": 0,
+    "units": 565.5,
+    "profit": -4.23,
+    "roi": -0.0075
+   },
+   "total": {
+    "bets": 1091,
+    "w": 576,
+    "l": 515,
+    "p": 0,
+    "units": 1091.0,
+    "profit": 8.64,
+    "roi": 0.0079
+   }
+  },
+  {
+   "season": 2027,
+   "period": "live",
+   "bets": 1283,
+   "w": 636,
+   "l": 647,
+   "p": 0,
+   "units": 1657.5,
+   "profit": -96.82,
+   "roi": -0.0584,
+   "spread": {
+    "bets": 749,
+    "w": 363,
+    "l": 386,
+    "p": 0,
+    "units": 1123.5,
+    "profit": -84.0,
+    "roi": -0.0748
+   },
+   "total": {
+    "bets": 534,
+    "w": 273,
+    "l": 261,
+    "p": 0,
+    "units": 534.0,
+    "profit": -12.82,
+    "roi": -0.024
+   }
+  }
+ ],
+ "grid": {
+  "spread": {
+   "top": [
+    {
+     "rule": {
+      "pure_on": false,
+      "pure_min": 4.0,
+      "pure_max": 8.0,
+      "anch_on": true,
+      "anch_ev": 0.08
+     },
+     "choose": {
+      "bets": 3387,
+      "w": 1899,
+      "l": 1427,
+      "p": 61,
+      "units": 5080.5,
+      "profit": 449.05,
+      "roi": 0.0884
+     },
+     "validate": {
+      "bets": 1189,
+      "w": 633,
+      "l": 543,
+      "p": 13,
+      "units": 1783.5,
+      "profit": 48.68,
+      "roi": 0.0273
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 5.0,
+      "pure_max": 10.0,
+      "anch_on": true,
+      "anch_ev": 0.08
+     },
+     "choose": {
+      "bets": 3387,
+      "w": 1899,
+      "l": 1427,
+      "p": 61,
+      "units": 5080.5,
+      "profit": 449.05,
+      "roi": 0.0884
+     },
+     "validate": {
+      "bets": 1189,
+      "w": 633,
+      "l": 543,
+      "p": 13,
+      "units": 1783.5,
+      "profit": 48.68,
+      "roi": 0.0273
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 6.0,
+      "pure_max": 12.0,
+      "anch_on": true,
+      "anch_ev": 0.08
+     },
+     "choose": {
+      "bets": 3387,
+      "w": 1899,
+      "l": 1427,
+      "p": 61,
+      "units": 5080.5,
+      "profit": 449.05,
+      "roi": 0.0884
+     },
+     "validate": {
+      "bets": 1189,
+      "w": 633,
+      "l": 543,
+      "p": 13,
+      "units": 1783.5,
+      "profit": 48.68,
+      "roi": 0.0273
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 4.0,
+      "pure_max": 8.0,
+      "anch_on": true,
+      "anch_ev": 0.08
+     },
+     "choose": {
+      "bets": 4855,
+      "w": 2651,
+      "l": 2119,
+      "p": 85,
+      "units": 6548.5,
+      "profit": 440.68,
+      "roi": 0.0673
+     },
+     "validate": {
+      "bets": 1705,
+      "w": 870,
+      "l": 819,
+      "p": 16,
+      "units": 2299.5,
+      "profit": -11.86,
+      "roi": -0.0052
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 4.0,
+      "pure_max": 10.0,
+      "anch_on": true,
+      "anch_ev": 0.08
+     },
+     "choose": {
+      "bets": 4855,
+      "w": 2651,
+      "l": 2119,
+      "p": 85,
+      "units": 6548.5,
+      "profit": 440.68,
+      "roi": 0.0673
+     },
+     "validate": {
+      "bets": 1705,
+      "w": 870,
+      "l": 819,
+      "p": 16,
+      "units": 2299.5,
+      "profit": -11.86,
+      "roi": -0.0052
+     }
+    },
+    {
+     "rule": {
+      "pure_on": false,
+      "pure_min": 4.0,
+      "pure_max": 8.0,
+      "anch_on": true,
+      "anch_ev": 0.05
+     },
+     "choose": {
+      "bets": 5698,
+      "w": 3084,
+      "l": 2514,
+      "p": 100,
+      "units": 7391.5,
+      "profit": 439.32,
+      "roi": 0.0594
+     },
+     "validate": {
+      "bets": 2014,
+      "w": 1037,
+      "l": 958,
+      "p": 19,
+      "units": 2608.5,
+      "profit": 0.95,
+      "roi": 0.0004
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 5.0,
+      "pure_max": 10.0,
+      "anch_on": true,
+      "anch_ev": 0.05
+     },
+     "choose": {
+      "bets": 5698,
+      "w": 3084,
+      "l": 2514,
+      "p": 100,
+      "units": 7391.5,
+      "profit": 439.32,
+      "roi": 0.0594
+     },
+     "validate": {
+      "bets": 2014,
+      "w": 1037,
+      "l": 958,
+      "p": 19,
+      "units": 2608.5,
+      "profit": 0.95,
+      "roi": 0.0004
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 6.0,
+      "pure_max": 12.0,
+      "anch_on": true,
+      "anch_ev": 0.05
+     },
+     "choose": {
+      "bets": 5698,
+      "w": 3084,
+      "l": 2514,
+      "p": 100,
+      "units": 7391.5,
+      "profit": 439.32,
+      "roi": 0.0594
+     },
+     "validate": {
+      "bets": 2014,
+      "w": 1037,
+      "l": 958,
+      "p": 19,
+      "units": 2608.5,
+      "profit": 0.95,
+      "roi": 0.0004
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 4.0,
+      "pure_max": 8.0,
+      "anch_on": true,
+      "anch_ev": 0.05
+     },
+     "choose": {
+      "bets": 5698,
+      "w": 3084,
+      "l": 2514,
+      "p": 100,
+      "units": 8125.5,
+      "profit": 435.14,
+      "roi": 0.0536
+     },
+     "validate": {
+      "bets": 2014,
+      "w": 1037,
+      "l": 958,
+      "p": 19,
+      "units": 2866.5,
+      "profit": -29.32,
+      "roi": -0.0102
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 4.0,
+      "pure_max": 10.0,
+      "anch_on": true,
+      "anch_ev": 0.05
+     },
+     "choose": {
+      "bets": 5698,
+      "w": 3084,
+      "l": 2514,
+      "p": 100,
+      "units": 8125.5,
+      "profit": 435.14,
+      "roi": 0.0536
+     },
+     "validate": {
+      "bets": 2014,
+      "w": 1037,
+      "l": 958,
+      "p": 19,
+      "units": 2866.5,
+      "profit": -29.32,
+      "roi": -0.0102
+     }
+    }
+   ],
+   "tested": 27
+  },
+  "total": {
+   "top": [
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 4.0,
+      "pure_max": 8.0,
+      "anch_on": false,
+      "anch_ev": 0.05
+     },
+     "choose": {
+      "bets": 3688,
+      "w": 1925,
+      "l": 1718,
+      "p": 45,
+      "units": 3688.0,
+      "profit": 32.0,
+      "roi": 0.0087
+     },
+     "validate": {
+      "bets": 2026,
+      "w": 1066,
+      "l": 953,
+      "p": 7,
+      "units": 2026.0,
+      "profit": 16.09,
+      "roi": 0.0079
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 4.0,
+      "pure_max": 10.0,
+      "anch_on": false,
+      "anch_ev": 0.05
+     },
+     "choose": {
+      "bets": 4002,
+      "w": 2089,
+      "l": 1866,
+      "p": 47,
+      "units": 4002.0,
+      "profit": 33.09,
+      "roi": 0.0083
+     },
+     "validate": {
+      "bets": 2192,
+      "w": 1139,
+      "l": 1046,
+      "p": 7,
+      "units": 2192.0,
+      "profit": -10.55,
+      "roi": -0.0048
+     }
+    },
+    {
+     "rule": {
+      "pure_on": false,
+      "pure_min": 4.0,
+      "pure_max": 8.0,
+      "anch_on": true,
+      "anch_ev": 0.08
+     },
+     "choose": {
+      "bets": 4796,
+      "w": 2504,
+      "l": 2237,
+      "p": 55,
+      "units": 7194.0,
+      "profit": 59.05,
+      "roi": 0.0082
+     },
+     "validate": {
+      "bets": 2581,
+      "w": 1331,
+      "l": 1243,
+      "p": 7,
+      "units": 3871.5,
+      "profit": -49.5,
+      "roi": -0.0128
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 4.0,
+      "pure_max": 8.0,
+      "anch_on": true,
+      "anch_ev": 0.08
+     },
+     "choose": {
+      "bets": 4796,
+      "w": 2504,
+      "l": 2237,
+      "p": 55,
+      "units": 7194.0,
+      "profit": 59.05,
+      "roi": 0.0082
+     },
+     "validate": {
+      "bets": 2581,
+      "w": 1331,
+      "l": 1243,
+      "p": 7,
+      "units": 3871.5,
+      "profit": -49.5,
+      "roi": -0.0128
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 4.0,
+      "pure_max": 10.0,
+      "anch_on": true,
+      "anch_ev": 0.08
+     },
+     "choose": {
+      "bets": 4796,
+      "w": 2504,
+      "l": 2237,
+      "p": 55,
+      "units": 7194.0,
+      "profit": 59.05,
+      "roi": 0.0082
+     },
+     "validate": {
+      "bets": 2581,
+      "w": 1331,
+      "l": 1243,
+      "p": 7,
+      "units": 3871.5,
+      "profit": -49.5,
+      "roi": -0.0128
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 5.0,
+      "pure_max": 10.0,
+      "anch_on": true,
+      "anch_ev": 0.08
+     },
+     "choose": {
+      "bets": 4796,
+      "w": 2504,
+      "l": 2237,
+      "p": 55,
+      "units": 7194.0,
+      "profit": 59.05,
+      "roi": 0.0082
+     },
+     "validate": {
+      "bets": 2581,
+      "w": 1331,
+      "l": 1243,
+      "p": 7,
+      "units": 3871.5,
+      "profit": -49.5,
+      "roi": -0.0128
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 6.0,
+      "pure_max": 12.0,
+      "anch_on": true,
+      "anch_ev": 0.08
+     },
+     "choose": {
+      "bets": 4796,
+      "w": 2504,
+      "l": 2237,
+      "p": 55,
+      "units": 7194.0,
+      "profit": 59.05,
+      "roi": 0.0082
+     },
+     "validate": {
+      "bets": 2581,
+      "w": 1331,
+      "l": 1243,
+      "p": 7,
+      "units": 3871.5,
+      "profit": -49.5,
+      "roi": -0.0128
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 3.0,
+      "pure_max": 6.0,
+      "anch_on": true,
+      "anch_ev": 0.08
+     },
+     "choose": {
+      "bets": 6913,
+      "w": 3587,
+      "l": 3253,
+      "p": 73,
+      "units": 9311.0,
+      "profit": 27.59,
+      "roi": 0.003
+     },
+     "validate": {
+      "bets": 3632,
+      "w": 1864,
+      "l": 1760,
+      "p": 8,
+      "units": 4922.5,
+      "profit": -81.95,
+      "roi": -0.0166
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 3.0,
+      "pure_max": 8.0,
+      "anch_on": true,
+      "anch_ev": 0.08
+     },
+     "choose": {
+      "bets": 6913,
+      "w": 3587,
+      "l": 3253,
+      "p": 73,
+      "units": 9311.0,
+      "profit": 27.59,
+      "roi": 0.003
+     },
+     "validate": {
+      "bets": 3632,
+      "w": 1864,
+      "l": 1760,
+      "p": 8,
+      "units": 4922.5,
+      "profit": -81.95,
+      "roi": -0.0166
+     }
+    },
+    {
+     "rule": {
+      "pure_on": true,
+      "pure_min": 6.0,
+      "pure_max": 12.0,
+      "anch_on": false,
+      "anch_ev": 0.05
+     },
+     "choose": {
+      "bets": 1365,
+      "w": 707,
+      "l": 639,
+      "p": 19,
+      "units": 1365.0,
+      "profit": 3.73,
+      "roi": 0.0027
+     },
+     "validate": {
+      "bets": 785,
+      "w": 406,
+      "l": 378,
+      "p": 1,
+      "units": 785.0,
+      "profit": -8.91,
+      "roi": -0.0113
+     }
+    }
+   ],
+   "tested": 27
+  }
+ },
+ "line_sources": {
+  "consensus": 29189,
+  "DraftKings": 6667,
+  "numberfire": 4256,
+  "teamrankings": 721
+ }
+}

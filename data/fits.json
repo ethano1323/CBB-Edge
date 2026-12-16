@@ -1,0 +1,83 @@
+{
+ "version": "2026-12-16",
+ "seasons": [
+  2016,
+  2017,
+  2018,
+  2019,
+  2020,
+  2022,
+  2023,
+  2024,
+  2025,
+  2026,
+  2027
+ ],
+ "margin": {
+  "features": [
+   "base_margin",
+   "home",
+   "home_conf",
+   "m_efg"
+  ],
+  "coef": [
+   1.2326,
+   6.1054,
+   -3.233,
+   -0.2487
+  ],
+  "intercept": 0.0
+ },
+ "total": {
+  "features": [
+   "base_total"
+  ],
+  "coef": [
+   0.9135
+  ],
+  "intercept": 12.148
+ },
+ "sigma": {
+  "margin_pure": 11.727,
+  "total_pure": 17.187,
+  "margin_anch": 11.154,
+  "total_anch": 17.037
+ },
+ "w": {
+  "spread": 0.303,
+  "total": 0.637
+ },
+ "w_backtest": {
+  "spread": 0.382,
+  "total": 0.751
+ },
+ "rules": {
+  "spread": {
+   "pure_on": false,
+   "pure_min": 4.0,
+   "pure_max": 8.0,
+   "anch_on": true,
+   "anch_ev": 0.08
+  },
+  "total": {
+   "pure_on": true,
+   "pure_min": 4.0,
+   "pure_max": 8.0,
+   "anch_on": false,
+   "anch_ev": 0.05
+  },
+  "units": {
+   "base": 1.0,
+   "big": 1.5,
+   "big_anch_ev": 0.08
+  },
+  "flag_gap": {
+   "spread": 8.0,
+   "total": 10.0
+  }
+ },
+ "markets_enabled": {
+  "spread": true,
+  "total": true
+ }
+}
