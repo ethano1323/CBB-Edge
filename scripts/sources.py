@@ -96,8 +96,11 @@ def normalize_ratings(raw):
     })
     if "date" in raw.columns:
         df["date"] = pd.to_datetime(raw["date"], errors="coerce").dt.normalize()
+    if len(df) <= 50:
+        raise SourceError(f"cbbdata ratings: only {len(df)} rows returned (season not in cbbdata)")
     if not _plausible(df["adjo"], 90, 120) or not _plausible(df["adjd"], 90, 120) or not _plausible(df["adjt"], 58, 78):
-        raise SourceError(f"cbbdata ratings: columns not as expected ({list(raw.columns)[:20]})")
+        raise SourceError(f"cbbdata ratings: values not as expected (median AdjO {df['adjo'].median()}, "
+                          f"AdjD {df['adjd'].median()}, tempo {df['adjt'].median()}; columns {list(raw.columns)[:20]})")
     if not (df["sos"].between(0, 1).mean() > 0.9):
         df["sos"] = np.nan
     return df.dropna(subset=["team", "adjo", "adjd", "adjt"])

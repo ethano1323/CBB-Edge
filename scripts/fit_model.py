@@ -53,6 +53,37 @@ def preflight(seasons):
         raise SystemExit(f"STOPPED before backfilling: {e}")
 
 
+def check_sources(current):
+    """Coverage report for every season: never stops, prints one line per source."""
+    from sources import SourceError, cbd_get, cbd_key, normalize_ratings
+    try:
+        cbd_key()
+        log("cbbdata login: OK")
+    except SourceError as e:
+        log(f"cbbdata login: FAILED - {e}")
+        return
+    for s in range(2016, current + 1):
+        for path in ("/torvik/ratings/archive", "/torvik/ratings"):
+            try:
+                raw = cbd_get(path, year=s)
+                msg = f"{len(raw)} rows"
+                if "date" in raw.columns and len(raw):
+                    d = pd.to_datetime(raw["date"], errors="coerce")
+                    msg += f", dates {d.min().date()} to {d.max().date()} ({d.nunique()} days)"
+                if len(raw):
+                    col = next((c for c in ("adj_o", "adjoe") if c in raw.columns), None)
+                    if col:
+                        msg += f", median AdjO {pd.to_numeric(raw[col], errors='coerce').median():.1f}"
+            except SourceError as e:
+                msg = f"ERROR {e}"
+            log(f"{s} {path}: {msg}")
+    try:
+        raw = cbd_get("/torvik/player/season", year=current)
+        log(f"{current} /torvik/player/season: {len(raw)} rows; columns {list(raw.columns)[:40]}")
+    except SourceError as e:
+        log(f"{current} /torvik/player/season: ERROR {e}")
+
+
 def backfill(seasons, with_box):
     preflight(seasons)
     today = now_ct().date()
@@ -236,8 +267,12 @@ def main():
     ap.add_argument("--seasons", default=os.environ.get("FIT_SEASONS") or "")
     ap.add_argument("--no-backfill", action="store_true")
     ap.add_argument("--no-box", action="store_true")
+    ap.add_argument("--check", action="store_true", help="report data-source coverage and exit")
     a = ap.parse_args()
     current = season_for(now_ct().date())
+    if a.check:
+        check_sources(current)
+        return
     seasons = [s for s in parse_seasons(a.seasons or f"2016-{current}") if s <= current and s not in SKIP_SEASONS]
     if not a.no_backfill:
         backfill(seasons, with_box=not a.no_box)
