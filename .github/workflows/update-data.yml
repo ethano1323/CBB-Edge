@@ -37,9 +37,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 330
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -68,11 +68,17 @@ jobs:
         if: steps.plan.outputs.refit == 'true'
         env:
           FIT_SEASONS: ${{ inputs.seasons }}
+          CBD_USER: ${{ secrets.CBD_USER }}
+          CBD_PW: ${{ secrets.CBD_PW }}
+          CBD_EMAIL: ${{ secrets.CBD_EMAIL }}
         run: python scripts/fit_model.py
 
       - name: Build data
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          CBD_USER: ${{ secrets.CBD_USER }}
+          CBD_PW: ${{ secrets.CBD_PW }}
+          CBD_EMAIL: ${{ secrets.CBD_EMAIL }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           ALERT_MODES: ${{ vars.ALERT_MODES }}
           ALERT_MIN_UNITS: ${{ vars.ALERT_MIN_UNITS }}
