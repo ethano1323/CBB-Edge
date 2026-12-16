@@ -169,7 +169,18 @@ def summary(gid):
                  {"name": "defensiveRebounds", "displayValue": str(int(r.integers(18, 30)))},
                  {"name": "turnovers", "displayValue": str(int(r.integers(8, 18)))}]
         teams.append({"team": team_json(i)["team"], "statistics": stats})
-    return {"boxscore": {"teams": teams}, "pickcenter": []}
+    players = []
+    for i, pts in ((hi, hs), (ai, as_)):
+        r = rng("pl", gid, i)
+        ath = []
+        for j in range(9):
+            mins = max(4, 34 - 3.5 * j + r.normal(0, 3))
+            p = max(0, round(pts * (0.24 - 0.022 * j) + r.normal(0, 3)))
+            fga = max(1, round(p / 1.1 + r.normal(0, 1))); fgm = min(fga, round(p / 2.3))
+            ath.append({"athlete": {"id": f"{1000 + i}{j}", "displayName": f"Player {i}-{j}"},
+                        "stats": [f"{mins:.0f}", f"{fgm}-{fga}", "1-3", "2-3", "1", "3", "4", "2", "1", "0", "2", "2", str(p)]})
+        players.append({"team": team_json(i)["team"], "statistics": [{"labels": ["MIN", "FG", "3PT", "FT", "OREB", "DREB", "REB", "AST", "STL", "BLK", "TO", "PF", "PTS"], "athletes": ath}]})
+    return {"boxscore": {"teams": teams, "players": players}, "pickcenter": []}
 
 
 def players_csv():
