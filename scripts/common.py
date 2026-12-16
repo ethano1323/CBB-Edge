@@ -130,6 +130,32 @@ def http_get(url, params=None, timeout=30, retries=4, headers=None):
     return last
 
 
+def http_post(url, payload, timeout=30, retries=3):
+    """POST JSON. Returns SimpleNamespace(status, content, headers, url). Never raises on HTTP errors."""
+    if os.environ.get("CBB_MOCK"):
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "tests"))
+        from mock_world import mock_post
+        return mock_post(url, payload)
+    global _S
+    if _S is None:
+        _S = requests.Session()
+        _S.headers.update({"User-Agent": UA, "Accept": "*/*"})
+    last = None
+    for i in range(retries):
+        try:
+            r = _S.post(url, json=payload, timeout=timeout)
+            last = SimpleNamespace(status=r.status_code, content=r.content, headers=dict(r.headers), url=url)
+            if r.status_code in (429, 500, 502, 503, 504):
+                time.sleep(3 * (i + 1))
+                continue
+            return last
+        except requests.RequestException as e:
+            last = SimpleNamespace(status=0, content=str(e).encode(), headers={}, url=url)
+            time.sleep(3 * (i + 1))
+    return last
+
+
 def as_json(resp):
     """Parse JSON from a response, transparently gunzipping .gz payloads."""
     if resp is None or resp.status != 200:

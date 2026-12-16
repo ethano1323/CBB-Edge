@@ -1,4 +1,4 @@
-"""Data fetchers: Bart Torvik (ratings, players), ESPN (schedule, scores, box, lines), The Odds API."""
+"""Data fetchers: Torvik T-Rank via cbbdata (ratings, players), ESPN (schedule, scores, box, lines), The Odds API."""
 import csv
 import io
 import os
@@ -8,130 +8,165 @@ import time
 import numpy as np
 import pandas as pd
 
-from common import as_json, http_get, parse_iso, CT
+from common import as_json, http_get, http_post, parse_iso, CT
 
-TORVIK = "https://barttorvik.com"
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball"
 ODDS = "https://api.the-odds-api.com/v4/sports/basketball_ncaab/odds"
 
-# team_results.json column layout (same layout in the daily time-machine files)
-TR_IDX = dict(rank=0, team=1, conf=2, record=3, adjo=4, adjo_rk=5, adjd=6, adjd_rk=7,
-              barthag=8, sos=15, wab=41, adjt=44)
 
 
 class SourceError(Exception):
     pass
 
 
-# ======================================================================= Torvik
+# ======================================================================= Torvik data via cbbdata
+# barttorvik.com blocks GitHub's servers, so T-Rank comes from cbbdata.com, a free mirror of Torvik's data.
+# Account: CBD_USER / CBD_PW secrets (CBD_EMAIL too, to create the account automatically on first run).
+CBD = "https://www.cbbdata.com/api"
+_KEY = None
+_ARCH = {}
+
+
 def _plausible(vals, lo, hi):
     v = pd.to_numeric(pd.Series(vals), errors="coerce").dropna()
     return len(v) > 50 and lo <= v.median() <= hi
 
 
-def parse_torvik_table(rows):
-    """rows: list of lists (json) -> DataFrame[team, conf, adjo, adjd, adjt, barthag, sos, rank, adjo_rk, adjd_rk]."""
-    if not rows or not isinstance(rows, list) or not isinstance(rows[0], (list, tuple)):
-        raise SourceError("Torvik table: unexpected format")
-    width = min(len(r) for r in rows)
-    col = lambda i: [r[i] for r in rows] if i < width else []
-    idx = dict(TR_IDX)
-    # Validate the key columns; infer tempo if the layout moved.
-    if not _plausible(col(idx["adjo"]), 90, 120) or not _plausible(col(idx["adjd"]), 90, 120):
-        raise SourceError("Torvik table: AdjO/AdjD columns not where expected (layout changed)")
-    if not _plausible(col(idx["adjt"]), 60, 76):
-        idx["adjt"] = None
-        for i in range(width - 1, 8, -1):
-            v = pd.to_numeric(pd.Series(col(i)), errors="coerce")
-            if v.notna().mean() > 0.95 and 60 <= v.median() <= 76 and 1.0 <= v.std() <= 6:
-                idx["adjt"] = i
-                break
-        if idx["adjt"] is None:
-            raise SourceError("Torvik table: tempo column not found")
+def cbd_key():
+    """Log in to cbbdata (registering first if CBD_EMAIL is set and the account doesn't exist yet)."""
+    global _KEY
+    if _KEY:
+        return _KEY
+    user, pw = os.environ.get("CBD_USER", "").strip(), os.environ.get("CBD_PW", "").strip()
+    if not user or not pw:
+        raise SourceError("cbbdata login: CBD_USER and CBD_PW secrets are missing (README step 3)")
+
+    def login():
+        r = http_post(CBD + "/auth/login", {"username": user, "password": pw})
+        js = as_json(r)
+        if r is not None and r.status == 200 and js:
+            k = next(iter(js.values())) if isinstance(js, dict) else js[0] if isinstance(js, list) else js
+            return str(k[0] if isinstance(k, list) else k)
+        return None
+
+    _KEY = login()
+    if not _KEY and os.environ.get("CBD_EMAIL", "").strip():
+        r = http_post(CBD + "/auth/register", {"username": user, "email": os.environ["CBD_EMAIL"].strip(),
+                                                "password": pw, "confirm_password": pw})
+        print(f"cbbdata: tried to create account '{user}' -> HTTP {getattr(r, 'status', '?')}", flush=True)
+        _KEY = login()
+    if not _KEY:
+        raise SourceError("cbbdata login failed: check the CBD_USER / CBD_PW secrets (and CBD_EMAIL to auto-create)")
+    return _KEY
+
+
+def cbd_get(path, **params):
+    """GET a cbbdata endpoint -> DataFrame (endpoints return Parquet files)."""
+    params["key"] = cbd_key()
+    r = http_get(CBD + path, params=params, timeout=120)
+    if r is None or r.status != 200:
+        raise SourceError(f"cbbdata {path} {params.get('year', '')}: HTTP {getattr(r, 'status', '?')} "
+                          f"{(getattr(r, 'content', b'') or b'')[:120]!r}")
+    try:
+        import pyarrow.parquet as pq
+        return pq.read_table(io.BytesIO(r.content)).to_pandas()
+    except Exception:
+        js = as_json(r)
+        if isinstance(js, list) and js and isinstance(js[0], dict):
+            return pd.DataFrame(js)
+        raise SourceError(f"cbbdata {path}: response was not a data file ({r.content[:120]!r})")
+
+
+def _pick(df, *names):
+    for n in names:
+        if n in df.columns:
+            return df[n]
+    return pd.Series(np.nan, index=df.index)
+
+
+def normalize_ratings(raw):
+    """cbbdata ratings (archive or current) -> DataFrame[team, conf, adjo, adjd, adjt, barthag, sos, rank, ...ranks]."""
     df = pd.DataFrame({
-        "team": col(idx["team"]), "conf": col(idx["conf"]),
-        "adjo": col(idx["adjo"]), "adjd": col(idx["adjd"]), "adjt": col(idx["adjt"]),
-        "barthag": col(idx["barthag"]), "sos": col(idx["sos"]) if idx["sos"] < width else np.nan,
-        "rank": col(idx["rank"]),
+        "team": _pick(raw, "team"), "conf": _pick(raw, "conf"),
+        "adjo": pd.to_numeric(_pick(raw, "adj_o", "adjoe", "adj_oe"), errors="coerce"),
+        "adjd": pd.to_numeric(_pick(raw, "adj_d", "adjde", "adj_de"), errors="coerce"),
+        "adjt": pd.to_numeric(_pick(raw, "adj_tempo", "adj_t", "adjt", "tempo"), errors="coerce"),
+        "barthag": pd.to_numeric(_pick(raw, "barthag"), errors="coerce"),
+        "sos": pd.to_numeric(_pick(raw, "sos", "ov_sos"), errors="coerce"),
     })
-    for c in ["adjo", "adjd", "adjt", "barthag", "sos", "rank"]:
-        df[c] = pd.to_numeric(df[c], errors="coerce")
-    if not (df["sos"].between(0, 1).mean() > 0.9):  # SOS is display-only; drop if implausible
+    if "date" in raw.columns:
+        df["date"] = pd.to_datetime(raw["date"], errors="coerce").dt.normalize()
+    if not _plausible(df["adjo"], 90, 120) or not _plausible(df["adjd"], 90, 120) or not _plausible(df["adjt"], 58, 78):
+        raise SourceError(f"cbbdata ratings: columns not as expected ({list(raw.columns)[:20]})")
+    if not (df["sos"].between(0, 1).mean() > 0.9):
         df["sos"] = np.nan
-    df = df.dropna(subset=["adjo", "adjd", "adjt"]).drop_duplicates("team")
+    return df.dropna(subset=["team", "adjo", "adjd", "adjt"])
+
+
+def _ranked(df):
+    df = df.drop_duplicates("team").reset_index(drop=True)
     df["adjo_rk"] = df["adjo"].rank(ascending=False, method="min").astype(int)
     df["adjd_rk"] = df["adjd"].rank(ascending=True, method="min").astype(int)
     df["adjt_rk"] = df["adjt"].rank(ascending=False, method="min").astype(int)
     df["sos_rk"] = df["sos"].rank(ascending=False, method="min")
-    df["rank"] = df["barthag"].rank(ascending=False, method="min").astype(int)
-    return df.reset_index(drop=True)
+    key = df["barthag"] if df["barthag"].notna().mean() > 0.9 else df["adjo"] - df["adjd"]
+    df["rank"] = key.rank(ascending=False, method="min").astype(int)
+    return df
 
 
-def _is_html(resp):
-    head = (resp.content[:300] or b"").lower()
-    return b"<html" in head or b"<!doctype" in head
-
-
-def torvik_current(season):
-    """Current T-Rank table for a season (season = ending year)."""
-    errs = []
-    for path in (f"/{season}_team_results.json", f"/{season}_team_results.json.gz"):
-        r = http_get(TORVIK + path)
-        if r is not None and r.status == 200 and _is_html(r):
-            errs.append(f"{path}: got an HTML page (bot check?)")
-            continue
-        js = as_json(r)
-        if js:
-            return parse_torvik_table(js)
-        errs.append(f"{path}: HTTP {getattr(r, 'status', '?')}")
-    # CSV fallback (has a header row)
-    r = http_get(TORVIK + f"/{season}_team_results.csv")
-    if r is not None and r.status == 200 and not _is_html(r):
-        rows = list(csv.reader(io.StringIO(r.content.decode("utf-8", "ignore"))))
-        if rows and not _plausible([x[4] for x in rows[:5] if len(x) > 4], 0, 1e9):
-            rows = rows[1:]
-        return parse_torvik_table(rows)
-    errs.append(f"csv: HTTP {getattr(r, 'status', '?')}")
-    raise SourceError("Torvik ratings unavailable: " + "; ".join(errs))
+def torvik_archive(season):
+    """Every daily T-Rank snapshot for a season (cached per run)."""
+    if season not in _ARCH:
+        df = normalize_ratings(cbd_get("/torvik/ratings/archive", year=season))
+        if "date" not in df or df["date"].isna().all():
+            raise SourceError("cbbdata archive: no date column")
+        _ARCH[season] = df.dropna(subset=["date"])
+    return _ARCH[season]
 
 
 def torvik_on(date):
-    """Ratings as they stood the morning of `date` (Torvik time machine). None if missing."""
-    for lag in range(0, 3):
-        d = date - pd.Timedelta(days=lag)
-        r = http_get(f"{TORVIK}/timemachine/team_results/{d:%Y%m%d}_team_results.json.gz")
-        js = as_json(r)
-        if js:
-            try:
-                return parse_torvik_table(js)
-            except SourceError:
-                return None
-        time.sleep(0.3)
-    return None
+    """Ratings as they stood before `date` (latest snapshot dated before the game day). None if missing."""
+    from common import season_for
+    d = pd.Timestamp(date).normalize()
+    arch = torvik_archive(season_for(d.date()))
+    dates = arch["date"].drop_duplicates().sort_values()
+    prior = dates[(dates < d) & (dates >= d - pd.Timedelta(days=4))]
+    if prior.empty:
+        first = dates[dates <= d]
+        if first.empty or (d - first.iloc[0]).days > 4:
+            return None
+        pick = first.iloc[0]  # opening days: earliest (preseason) snapshot
+    else:
+        pick = prior.iloc[-1]
+    return _ranked(arch[arch["date"] == pick].copy())
 
 
-PL_IDX = dict(name=0, team=1, g=3, min=4, porpag=28, year=31, dporpag=48, bpm=50)
+def torvik_current(season):
+    """Latest T-Rank snapshot this season. Returns (DataFrame, as_of date string)."""
+    try:
+        arch = torvik_archive(season)
+        last = arch["date"].max()
+        return _ranked(arch[arch["date"] == last].copy()), last.date().isoformat()
+    except SourceError:
+        df = normalize_ratings(cbd_get("/torvik/ratings", year=season))
+        return _ranked(df), "current"
 
 
 def torvik_players(season):
     """Player value table: name, team, g, min (% of team minutes), off/def points over replacement per game."""
-    r = http_get(f"{TORVIK}/getadvstats.php", params={"year": season, "csv": 1})
-    if r is None or r.status != 200 or _is_html(r):
-        raise SourceError(f"Torvik player stats: HTTP {getattr(r, 'status', '?')}")
-    rows = [x for x in csv.reader(io.StringIO(r.content.decode("utf-8", "ignore"))) if len(x) > 50]
-    if rows and not re.match(r"^-?\d", rows[0][4] or ""):
-        rows = rows[1:]  # header
-    if len(rows) < 500:
-        raise SourceError("Torvik player stats: too few rows")
-    g = lambda i: pd.to_numeric(pd.Series([x[i] for x in rows]), errors="coerce")
-    df = pd.DataFrame({"name": [x[PL_IDX["name"]] for x in rows], "team": [x[PL_IDX["team"]] for x in rows],
-                       "g": g(PL_IDX["g"]), "min": g(PL_IDX["min"]),
-                       "o": g(PL_IDX["porpag"]), "d": g(PL_IDX["dporpag"])})
-    ok = (df["min"].between(0, 100).mean() > 0.95 and -1.5 < df["o"].median() < 3
-          and -1.5 < df["d"].median() < 3 and df["o"].max() < 15)
-    if not ok:
-        raise SourceError("Torvik player stats: columns not where expected (layout changed)")
-    return df.dropna(subset=["min"])
+    raw = cbd_get("/torvik/player/season", year=season)
+    df = pd.DataFrame({"name": _pick(raw, "player", "player_name", "name"), "team": _pick(raw, "team"),
+                       "g": pd.to_numeric(_pick(raw, "g", "gp", "games"), errors="coerce"),
+                       "min": pd.to_numeric(_pick(raw, "min", "min_per", "min_pct"), errors="coerce"),
+                       "o": pd.to_numeric(_pick(raw, "porpag"), errors="coerce"),
+                       "d": pd.to_numeric(_pick(raw, "dporpag"), errors="coerce")})
+    if df["o"].isna().all() and "bpm" in raw.columns:  # fallback: box plus-minus -> points per game
+        bpm = pd.to_numeric(raw["bpm"], errors="coerce")
+        df["o"] = (bpm + 2).clip(lower=0) * df["min"] / 100 * 0.68 * 0.6
+        df["d"] = (bpm + 2).clip(lower=0) * df["min"] / 100 * 0.68 * 0.4
+    if df["min"].notna().mean() < 0.9 or not df["min"].between(0, 100).mean() > 0.95 or df["o"].isna().all():
+        raise SourceError(f"cbbdata player stats: columns not as expected ({list(raw.columns)[:25]})")
+    return df.dropna(subset=["name", "team", "min"])
 
 
 # ======================================================================= ESPN

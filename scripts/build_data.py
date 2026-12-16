@@ -91,15 +91,17 @@ def main():
 
     # 1) Torvik ratings
     try:
-        tv = torvik_current(season)
-        save_json(P("torvik_latest.json"), {"ts": now_utc().isoformat(), "rows": tv.to_dict("records")})
-        diag["sources"]["torvik"] = {"ok": True, "teams": len(tv)}
+        tv, as_of = torvik_current(season)
+        save_json(P("torvik_latest.json"), {"ts": now_utc().isoformat(), "as_of": as_of, "rows": tv.to_dict("records")})
+        stale = as_of != "current" and (today - dt.date.fromisoformat(as_of)).days > 3
+        diag["sources"]["torvik (cbbdata)"] = {"ok": not stale, "teams": len(tv), "as_of": as_of,
+                                               **({"error": f"T-Rank snapshot is from {as_of}; cbbdata may have stopped updating"} if stale else {})}
     except SourceError as e:
         cache = load_json(P("torvik_latest.json"))
         if not cache:
-            raise SystemExit(f"Torvik ratings unavailable and no cache: {e}")
+            raise SystemExit(f"T-Rank ratings unavailable and no cache: {e}")
         tv = pd.DataFrame(cache["rows"])
-        diag["sources"]["torvik"] = {"ok": False, "error": str(e), "using_cache_from": cache["ts"]}
+        diag["sources"]["torvik (cbbdata)"] = {"ok": False, "error": str(e), "using_cache_from": cache["ts"]}
         log("WARN", e)
     rat = tv.set_index("team")
     avg_o, avg_t = float(tv["adjo"].mean()), float(tv["adjt"].mean())
@@ -112,6 +114,15 @@ def main():
         hist = load_season(season)
         diag["sources"]["espn_history"] = {"ok": False, "error": str(e)}
     ff = ff_current(team_game_long(hist)) if not hist.empty else {}
+    # SOS = average adjusted net rating (AdjO - AdjD) of opponents faced so far, using current ratings
+    net = (rat["adjo"] - rat["adjd"]).to_dict()
+    if not hist.empty:
+        opp = pd.concat([hist[["h_torvik", "a_torvik"]].rename(columns={"h_torvik": "t", "a_torvik": "o"}),
+                         hist[["a_torvik", "h_torvik"]].rename(columns={"a_torvik": "t", "h_torvik": "o"})])
+        opp["net"] = opp["o"].map(net)
+        sos = opp.groupby("t")["net"].mean()
+        rat["sos"] = rat.index.map(sos)
+        rat["sos_rk"] = rat["sos"].rank(ascending=False, method="min")
     last_game = {}
     if not hist.empty:
         for side in ("h", "a"):
@@ -173,11 +184,11 @@ def main():
                              for _, r in g.head(9).iterrows()]
             pl = {"date": today.isoformat(), "teams": teams}
             save_json(P("players.json"), pl)
-            diag["sources"]["players"] = {"ok": True}
+            diag["sources"]["players (cbbdata)"] = {"ok": True}
         except SourceError as e:
-            diag["sources"]["players"] = {"ok": False, "error": str(e)}
+            diag["sources"]["players (cbbdata)"] = {"ok": False, "error": str(e)}
     else:
-        diag["sources"]["players"] = {"ok": True, "cached": True}
+        diag["sources"]["players (cbbdata)"] = {"ok": True, "cached": True}
 
     # 6) Projections
     m = load_matcher(tv["team"])
@@ -226,7 +237,7 @@ def main():
                         "torvik": tn, "rank": clean(rr.get("rank"), 0), "adjo": clean(rr["adjo"], 1),
                         "adjo_rk": clean(rr.get("adjo_rk"), 0), "adjd": clean(rr["adjd"], 1),
                         "adjd_rk": clean(rr.get("adjd_rk"), 0), "adjt": clean(rr["adjt"], 1),
-                        "adjt_rk": clean(rr.get("adjt_rk"), 0), "sos": clean(rr.get("sos"), 3),
+                        "adjt_rk": clean(rr.get("adjt_rk"), 0), "sos": clean(rr.get("sos"), 1),
                         "sos_rk": clean(rr.get("sos_rk"), 0), "barthag": clean(rr.get("barthag"), 3),
                         "rest": clean(df.at[i, f"{side}_rest"], 0),
                         "ff": {k: clean(v * 100, 1) for k, v in f.items() if k != "g"} if f else None,

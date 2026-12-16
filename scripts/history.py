@@ -94,8 +94,11 @@ def update_season(season, through, with_box=True, log=print):
     checked = set(meta.get(str(season), []))  # dates fetched with no games
     dates = [d for d in season_dates(season) if d <= through and d.isoformat() not in done
              and d.isoformat() not in checked]
-    new_rows, unmatched, fails = [], {}, 0
+    new_rows, unmatched, fails, misses = [], {}, 0, 0
     for i, d in enumerate(dates):
+        if misses >= 10 and not new_rows:
+            log(f"  {season}: no ratings for 10 game dates in a row; skipping this season")
+            break
         try:
             rows, um = build_date(d, with_box=with_box)
         except SourceError as e:
@@ -106,8 +109,11 @@ def update_season(season, through, with_box=True, log=print):
                 break
             continue
         if "_torvik" in um:
-            log(f"  {d}: {um['_torvik']}")
+            misses += 1
+            if misses <= 3:
+                log(f"  {d}: {um['_torvik']}")
             continue
+        misses = 0
         unmatched.update(um)
         if rows:
             new_rows += rows

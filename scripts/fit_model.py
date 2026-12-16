@@ -41,7 +41,20 @@ def parse_seasons(s):
 
 
 # ------------------------------------------------------------------ data
+def preflight(seasons):
+    """Fail in seconds, with one clear message, if the ratings source isn't reachable."""
+    from sources import SourceError, cbd_key, torvik_archive
+    try:
+        cbd_key()
+        for s in (seasons[0], seasons[-1]):
+            a = torvik_archive(s)
+            log(f"T-Rank archive {s}: {a['date'].min().date()} to {a['date'].max().date()}, {a['team'].nunique()} teams")
+    except SourceError as e:
+        raise SystemExit(f"STOPPED before backfilling: {e}")
+
+
 def backfill(seasons, with_box):
+    preflight(seasons)
     today = now_ct().date()
     meta = load_json(os.path.join(HIST, "meta.json"), {})
     complete = set(meta.get("complete", []))
@@ -117,8 +130,11 @@ def forward_select(F, y, seasons, base, candidates, intercept, mask, min_gain=0.
     remaining = list(candidates)
     while remaining:
         trials = [(rmse(cv_predict(F, y, seasons, chosen + [c], intercept, mask)[mask], y[mask]), c) for c in remaining]
+        trials = [t for t in trials if not np.isnan(t[0])]
+        if not trials:
+            break
         r, c = min(trials)
-        if best - r < min_gain:
+        if np.isnan(best) or best - r < min_gain:
             break
         chosen.append(c)
         remaining.remove(c)
@@ -236,7 +252,7 @@ def main():
     m_cands = MARGIN_CANDIDATES if ff_cov > 0.5 else [c for c in MARGIN_CANDIDATES if not c.startswith("m_")]
     t_cands = TOTAL_CANDIDATES if ff_cov > 0.5 else [c for c in TOTAL_CANDIDATES if not c.startswith("t_")]
 
-    sel_mask = choose_mask if choose_mask.sum() > 2000 else hist_mask
+    sel_mask = choose_mask if len(set(seasons_arr[choose_mask])) >= 3 else hist_mask
     m_feats, m_log = forward_select(F, y_m, seasons_arr, ["base_margin", "home"], m_cands, False, sel_mask)
     t_feats, t_log = forward_select(F, y_t, seasons_arr, ["base_total"], t_cands, True, sel_mask)
     log("Margin features:", m_feats)
