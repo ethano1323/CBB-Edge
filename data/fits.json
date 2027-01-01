@@ -1,5 +1,5 @@
 {
- "version": "2026-12-16",
+ "version": "2027-01-01",
  "seasons": [
   2016,
   2017,
@@ -21,10 +21,10 @@
    "m_efg"
   ],
   "coef": [
-   1.2326,
-   6.1054,
-   -3.233,
-   -0.2487
+   1.233,
+   6.2128,
+   -3.3451,
+   -0.2422
   ],
   "intercept": 0.0
  },
@@ -33,22 +33,22 @@
    "base_total"
   ],
   "coef": [
-   0.9135
+   0.9144
   ],
-  "intercept": 12.148
+  "intercept": 12.013
  },
  "sigma": {
-  "margin_pure": 11.727,
-  "total_pure": 17.187,
+  "margin_pure": 11.797,
+  "total_pure": 17.188,
   "margin_anch": 11.154,
   "total_anch": 17.037
  },
  "w": {
-  "spread": 0.303,
-  "total": 0.637
+  "spread": 0.292,
+  "total": 0.63
  },
  "w_backtest": {
-  "spread": 0.382,
+  "spread": 0.381,
   "total": 0.751
  },
  "rules": {
@@ -60,11 +60,11 @@
    "anch_ev": 0.08
   },
   "total": {
-   "pure_on": true,
+   "pure_on": false,
    "pure_min": 4.0,
    "pure_max": 8.0,
-   "anch_on": false,
-   "anch_ev": 0.05
+   "anch_on": true,
+   "anch_ev": 0.08
   },
   "units": {
    "base": 1.0,
